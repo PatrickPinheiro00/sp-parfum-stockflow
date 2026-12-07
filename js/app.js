@@ -15,7 +15,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { parseCSV, toNumber, slug } from "./csv.js";
 import { computeKPIs, availableYears } from "./kpi.js";
-import { NOMES_SITE } from "./nomes-site.js?v=2";
+import { NOMES_SITE } from "./nomes-site.js?v=3";
 import {
   registrarCompraOperacional, registrarProducao, registrarEnvasamento,
   registrarEntradaManualAcabado,
@@ -892,6 +892,15 @@ function telaImportar(view) {
     try {
       let nv = 0, ne = 0;
       const ops = [];
+      const sauvage = dados.vendas.filter((v) => v.essenciaProduto === "SAUVAGE")
+        .sort((a, b) => String(a.data).localeCompare(String(b.data)));
+      sauvage.forEach((v, i) => {
+        ops.push([COL.vendas, v.id, {
+          essenciaProduto: i < Math.floor(sauvage.length / 2)
+            ? "Sauvage Elixir" : "Sauvage Eau de Parfum",
+          nomeAnterior: "SAUVAGE",
+        }]); nv++;
+      });
       for (const v of dados.vendas) {
         const novo = NOMES_SITE[v.essenciaProduto];
         if (novo && novo !== v.essenciaProduto) {
