@@ -15,6 +15,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { parseCSV, toNumber, slug } from "./csv.js";
 import { computeKPIs, availableYears } from "./kpi.js";
+import { NOMES_SITE } from "./nomes-site.js";
 import {
   registrarCompraOperacional, registrarProducao, registrarEnvasamento,
   registrarEntradaManualAcabado,
@@ -876,7 +877,52 @@ function telaImportar(view) {
     </div>
     <p style="margin-top:16px"><button class="btn btn-gold" id="btn-importar" type="button">
       Importar arquivos selecionados</button></p>
-    <div class="import-status" id="import-resultado"></div>`;
+    <div class="import-status" id="import-resultado"></div>
+    <section class="section"><h2>Corrigir nomes pelo site</h2>
+    <div class="card"><p>Troca os nomes vendidos e do estoque acabado pelos
+      nomes exatos do catálogo do site (só os iguais/parecidos inequívocos).</p>
+    <p><button class="btn btn-gold" id="btn-corrigir-nomes" type="button">
+      Corrigir nomes agora</button></p>
+    <div class="import-status" id="nomes-resultado"></div></div></section>`;
+
+
+  $("#btn-corrigir-nomes").addEventListener("click", async () => {
+    const btn = $("#btn-corrigir-nomes");
+    btn.disabled = true;
+    try {
+      let nv = 0, ne = 0;
+      const ops = [];
+      for (const v of dados.vendas) {
+        const novo = NOMES_SITE[v.essenciaProduto];
+        if (novo && novo !== v.essenciaProduto) {
+          ops.push([COL.vendas, v.id, { essenciaProduto: novo, nomeAnterior: v.essenciaProduto }]); nv++;
+        }
+      }
+      for (const i of dados.estoqueAcabado) {
+        const novo = NOMES_SITE[i.produto];
+        if (novo && novo !== i.produto) {
+          ops.push([COL.estoqueAcabado, i.id, { produto: novo, nomeAnterior: i.produto }]); ne++;
+        }
+      }
+      for (let k = 0; k < ops.length; k += 400) {
+        const batch = writeBatch(db);
+        for (const [col, id, campos] of ops.slice(k, k + 400)) {
+          batch.set(doc(db, col, id), campos, { merge: true });
+        }
+        await batch.commit();
+      }
+      await setDoc(doc(collection(db, COL.auditoria)), {
+        acao: "correcao_nomes_site", usuario: usuario.uid, email: usuario.email,
+        vendas: nv, estoque: ne, em: serverTimestamp(),
+      }).catch(() => {});
+      $("#nomes-resultado").textContent =
+        nv + " venda(s) e " + ne + " item(ns) de estoque corrigidos.";
+      toast("Nomes corrigidos pelo site.");
+      await carregarDados();
+    } catch (e) {
+      $("#nomes-resultado").textContent = "Erro: " + e.message;
+    } finally { btn.disabled = false; }
+  });
 
   const selecionados = {};
   for (const imp of IMPORTACOES) {
