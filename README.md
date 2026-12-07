@@ -46,3 +46,5 @@ individuais, dados e sincronização offline.
 - Dados entram pelo importador local, fora do repositório.
 - Contas da equipe: criar no Authentication e perfis em
   `stockflow_usuarios/{uid}` com as permissões de cada pessoa.
+
+- Importação inicial concluída em 2026-12-07: 197 clientes, 823 vendas, 73 compras, 648 itens de compra e 217 linhas de estoque acabado (396 unidades).
