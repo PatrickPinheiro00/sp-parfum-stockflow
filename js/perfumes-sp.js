@@ -1,4 +1,4 @@
-// Perfumes registrados da SP Parfum (catálogo do site).
+// Perfumes registrados da SP Parfum (catálogo do site, sem SP-37 desativado).
 export const PERFUMES_SP = [
  "212 Men",
  "212 VIP",
@@ -34,7 +34,6 @@ export const PERFUMES_SP = [
  "Fuel for Life Homme",
  "Divine",
  "Light Blue",
- "The One Eau de Parfum",
  "Durrat Al Aroos",
  "Eladaria",
  "Essencial Feminino",
