@@ -20,10 +20,10 @@ label input,label select{margin-top:5px;color:var(--ink)}
 .auth-card h1{margin:10px 0 2px;color:var(--green);font-size:32px}
 .auth-logo{display:block;width:min(260px,80%);height:auto;max-height:240px;object-fit:contain;margin:0 auto 6px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.logo-circle{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;overflow:hidden;background:var(--cream);border:2px solid var(--gold);box-shadow:0 2px 8px rgba(0,0,0,.25)}
-.logo-circle img{display:block;width:78%;height:78%;object-fit:contain}
-.logo-circle-top{width:46px;height:46px}
-.logo-circle-side{width:56px;height:56px}
+.logo-circle{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;overflow:hidden;background:#fff;border:2px solid var(--gold);box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.logo-circle img{display:block;width:82%;height:auto;max-height:74%;object-fit:contain}
+.logo-circle-top{width:54px;height:54px}
+.logo-circle-side{width:64px;height:64px}
 .topbar-title{flex:1}
 .auth-sub{margin:0;color:var(--gold);letter-spacing:.08em;text-transform:uppercase;font-size:12px}
 .auth-note{color:var(--muted);font-size:13px;margin:16px 0}
