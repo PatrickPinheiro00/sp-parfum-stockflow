@@ -6,7 +6,7 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword,
+  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithEmailAndPassword,
   onAuthStateChanged, signOut, setPersistence, browserLocalPersistence,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
@@ -65,6 +65,10 @@ async function initFirebase() {
   db = getFirestore(app);
   try { await enableIndexedDbPersistence(db); } catch (e) { /* várias abas: segue online */ }
   await setPersistence(auth, browserLocalPersistence);
+  getRedirectResult(auth).catch((e) => {
+    mostrarLogin("Não foi possível entrar com o Google. Tente novamente." +
+      (e && e.code ? " (" + e.code + ")" : ""));
+  });
   onAuthStateChanged(auth, onAuthChange);
 }
 
@@ -638,6 +642,11 @@ $("#btn-google").addEventListener("click", async () => {
     await signInWithPopup(auth, new GoogleAuthProvider());
   } catch (e) {
     console.error("Erro no login com Google:", e);
+    if (e && (e.code === "auth/popup-blocked" ||
+        e.code === "auth/operation-not-supported-in-this-environment")) {
+      await signInWithRedirect(auth, new GoogleAuthProvider());
+      return;
+    }
     mostrarLogin("Não foi possível entrar com o Google. Tente novamente." +
       (e && e.code ? " (" + e.code + ")" : ""));
   } finally {
