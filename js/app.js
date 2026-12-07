@@ -15,7 +15,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { parseCSV, toNumber, slug } from "./csv.js";
 import { computeKPIs, availableYears } from "./kpi.js";
-import { NOMES_SITE } from "./nomes-site.js?v=3";
+import { NOMES_SITE } from "./nomes-site.js?v=4";
 import {
   registrarCompraOperacional, registrarProducao, registrarEnvasamento,
   registrarEntradaManualAcabado,

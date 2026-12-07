@@ -190,5 +190,9 @@ export const NOMES_SITE = {
  "Clube the nuit": "Club de Nuit Intense Man",
  "Clube de nuit": "Club de Nuit Intense Man",
  "ANIMALE TIGRESA": "Animale",
- "ANIMALE POR HOMME": "Animale Wild"
+ "ANIMALE POR HOMME": "Animale Wild",
+ "ASAD BLACK": "Asad",
+ "La Vie Est Bell": "La Vie Est Belle Rose Extraordinaire",
+ "La vie est belle": "La Vie Est Belle Rose Extraordinaire",
+ "La Vie": "La Vie Est Belle Rose Extraordinaire"
 };
