@@ -511,6 +511,49 @@ export function registrarEnvasamento(estadoAtual, entrada = {}) {
   return { estado, envasamento, estoqueAcabado: acabado, documentos: docs.lista() };
 }
 
+/* ---------------- Entrada manual no estoque acabado ----------------
+   Produto que não passou pela produção (igual ao Base44): entra direto
+   no acabado com custo/preço informados, sem baixar insumo nem âmbar. */
+export function registrarEntradaManualAcabado(estadoAtual, entrada = {}) {
+  const estado = clonarEstado(estadoAtual);
+  const docs = coletor();
+  const data = dataValida(entrada.data);
+  const produto = textoObrigatorio(entrada.produto, "produto");
+  const tipo = textoObrigatorio(entrada.tipo, "tipo").toLowerCase();
+  if (!TIPOS_PRODUTO.includes(tipo)) throw new Error("Tipo de produto inválido.");
+  const frasco = textoObrigatorio(entrada.frasco, "frasco");
+  const quantidade = positivo(entrada.quantidade, "quantidade");
+  if (!Number.isInteger(quantidade)) throw new Error("Quantidade deve ser inteira.");
+  const custoUnitario = arredondarDinheiro(naoNegativo(entrada.custoUnitario, "custo unitário"));
+  const precoVenda = arredondarDinheiro(naoNegativo(entrada.precoVenda, "preço de venda"));
+  const id = entrada.id || gerarId(estado, "ACAB", "estoqueAcabado");
+  const acabado = {
+    id, tipo, produto, frasco, quantidade, custoUnitario, precoVenda,
+    margemPercentual: custoUnitario > 0
+      ? Math.round(((precoVenda - custoUnitario) / custoUnitario) * 10000) / 100 : null,
+    status: "disponivel",
+    valorCustoTotal: arredondarDinheiro(custoUnitario * quantidade),
+    valorVendaTotal: arredondarDinheiro(precoVenda * quantidade),
+    loteAmbarId: "", envasamentoId: "", entradaManual: true, dataEntrada: data,
+    observacoes: String(entrada.observacoes || "").trim(),
+    origem: "Lançamento manual (sem produção)", usuario: entrada.usuario || "",
+  };
+  estado.estoqueAcabado.push(acabado);
+  docs.gravar(COLECOES.estoqueAcabado, acabado);
+  movimentar(estado, docs, {
+    tipo: "entrada_manual_estoque_acabado", data, estoqueAcabadoId: id,
+    produto, frasco, quantidade, unidade: "un",
+    custo: acabado.valorCustoTotal, custoUnitario,
+    origemTipo: "lancamento_manual", origemId: id, usuario: entrada.usuario || "",
+  });
+  auditar(estado, docs, {
+    acao: "entrada_manual_estoque_acabado", data, estoqueAcabadoId: id,
+    produto, tipo, frasco, quantidade, custoUnitario, precoVenda,
+    usuario: entrada.usuario || "",
+  });
+  return { estado, estoqueAcabado: acabado, documentos: docs.lista() };
+}
+
 /* ---------------- 4) Venda operacional ---------------- */
 
 export function registrarVendaOperacional(estadoAtual, entrada = {}) {

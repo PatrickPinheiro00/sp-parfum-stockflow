@@ -17,6 +17,7 @@ import { parseCSV, toNumber, slug } from "./csv.js";
 import { computeKPIs, availableYears } from "./kpi.js";
 import {
   registrarCompraOperacional, registrarProducao, registrarEnvasamento,
+  registrarEntradaManualAcabado,
   registrarVendaOperacional, cancelarVendaOperacional,
   CANAIS_VENDA, TIPOS_VENDA, TIPOS_PRODUTO,
 } from "./fluxo.js";
@@ -383,7 +384,20 @@ function telaVendas(view) {
         <option value="prazo">Prazo</option></select></label>
       <label>Vencimento (prazo)<input id="nv-vencimento" type="date"></label>
       <button class="btn btn-gold" type="submit">Confirmar venda (baixa o estoque)</button>
-    </form></section>` : "";
+    </form></section>    <section class="section"><h2>Lançar no estoque acabado (sem produção)</h2>
+    <form id="form-manual-acabado" class="card form-grid">
+      <label>Produto<input id="nm-produto" required></label>
+      <label>Tipo<select id="nm-tipo">${TIPOS_PRODUTO.map((t) =>
+        `<option value="${t}">${t}</option>`).join("")}</select></label>
+      <label>Frasco<input id="nm-frasco" placeholder="50ml" required></label>
+      <label>Quantidade<input id="nm-quantidade" type="number" min="1" step="1" required></label>
+      <label>Custo unitário (R$)<input id="nm-custo" type="number" min="0" step="0.01" required></label>
+      <label>Preço de venda (R$)<input id="nm-preco" type="number" min="0" step="0.01" required></label>
+      ${campoData("nm-data", "Data do lançamento")}
+      <label>Observações<input id="nm-obs"></label>
+      <button class="btn btn-gold" type="submit">Lançar no estoque acabado</button>
+    </form></section>
+` : "";
   view.innerHTML = formVenda + `
     <div class="toolbar">
       <label>Buscar<input id="v-busca" type="search" placeholder="Cliente, essência…"></label>
@@ -691,6 +705,17 @@ function telaEstoque(view) {
     }
     await executarFluxo(registrarEnvasamento, entrada,
       "Envasamento concluído e estoque acabado atualizado.");
+  });  const formManual = $("#form-manual-acabado");
+  if (formManual) formManual.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await executarFluxo(registrarEntradaManualAcabado, {
+      id: idOperacional("ACAB"), produto: $("#nm-produto").value,
+      tipo: $("#nm-tipo").value, frasco: $("#nm-frasco").value,
+      quantidade: Number($("#nm-quantidade").value),
+      custoUnitario: Number($("#nm-custo").value),
+      precoVenda: Number($("#nm-preco").value),
+      data: $("#nm-data").value, observacoes: $("#nm-obs").value,
+    }, "Produto lançado no estoque acabado.");
   });
 }
 
