@@ -31,9 +31,14 @@ service cloud.firestore {
   function stockflowPerfil() {
     return get(/databases/$(database)/documents/stockflow_usuarios/$(request.auth.uid)).data;
   }
+  function isStockflowAdmin() {
+    return request.auth != null &&
+      request.auth.token.email in
+        ["patrick.pinheiro00@gmail.com", "negahskf@gmail.com"];
+  }
   function stockflowPode(permissao) {
     return request.auth != null && (
-      isAdmin() ||
+      isStockflowAdmin() ||
       (exists(/databases/$(database)/documents/stockflow_usuarios/$(request.auth.uid)) &&
        stockflowPerfil().ativo != false &&
        stockflowPerfil().permissoes[permissao] == true)
@@ -76,9 +81,9 @@ service cloud.firestore {
        só o administrador lista, cria para a equipe e altera permissões.
        O administrador pode criar o próprio perfil no primeiro acesso. */
     match /stockflow_usuarios/{userId} {
-      allow read: if isAdmin() || isOwner(userId);
-      allow create: if isAdmin();
-      allow update: if isAdmin();
+      allow read: if isStockflowAdmin() || isOwner(userId);
+      allow create: if isStockflowAdmin();
+      allow update: if isStockflowAdmin();
       allow delete: if false;
     }
     match /stockflow_clientes/{docId} {
@@ -155,7 +160,7 @@ service cloud.firestore {
       allow write: if stockflowPode("clientes");
     }
     match /stockflow_auditoria/{docId} {
-      allow read: if isAdmin();
+      allow read: if isStockflowAdmin();
       allow create: if stockflowPode("importar") || stockflowPode("vendas") ||
         stockflowPode("compras") || stockflowPode("estoque") ||
         stockflowPode("financeiro") || stockflowPode("clientes");

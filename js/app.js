@@ -30,7 +30,7 @@ import {
   CATEGORIAS_DESPESA, CATEGORIAS_PERDA, TIPOS_CONTATO_CRM,
 } from "./gestao.js?v=1";
 
-const ADMIN_EMAIL = "patrick.pinheiro00@gmail.com";
+const ADMIN_EMAILS = ["patrick.pinheiro00@gmail.com", "negahskf@gmail.com"];
 const COL = {
   usuarios: "stockflow_usuarios",
   clientes: "stockflow_clientes",
@@ -137,7 +137,7 @@ async function onAuthChange(user) {
 async function carregarPerfil(user) {
   const ref = doc(db, COL.usuarios, user.uid);
   const snap = await getDoc(ref);
-  if (String(user.email || "").toLowerCase() === ADMIN_EMAIL) {
+  if (ADMIN_EMAILS.includes(String(user.email || "").toLowerCase())) {
     const base = {
       email: user.email, nome: user.displayName || "Patrick", ativo: true,
       admin: true,
