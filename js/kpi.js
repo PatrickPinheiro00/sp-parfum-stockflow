@@ -57,7 +57,7 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) 
     else recebidoPorForma.naoInformado += num(v.entradaCaixa);
     const tipo = (v.tipoVenda || "ativa").toLowerCase();
     vendasPorTipo[tipo in vendasPorTipo ? tipo : "ativa"]++;
-    const canal = v.canalVenda && v.canalVenda !== "Venda Ativa" ? v.canalVenda : "Sem canal informado";
+    const canal = v.canalVenda && v.canalVenda !== "Venda Ativa" ? v.canalVenda : "Presencial";
     vendasPorCanal[canal] = (vendasPorCanal[canal] || 0) + 1;
   }
 
