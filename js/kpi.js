@@ -16,10 +16,6 @@ export function availableYears(vendas, compras) {
 const cancelada = (v) => v.status === "cancelada" ||
   String(v.situacaoVenda || "").toLowerCase() === "cancelada";
 
-const norm = (v) => String(v || "").toLowerCase().normalize("NFD")
-  .replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
-const normFrasco = (v) => norm(v).replace(/\s/g, "");
-
 export function computeKPIs({ vendas = [], compras = [], clientes = [],
   insumos = [], financeiro = [], revendedores = [], estoqueAcabado = [] },
   year, hoje = new Date()) {
@@ -72,31 +68,21 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
   }
 
   // Lucro automático sobre todas as vendas do ano: custo real quando
-  // a venda tem custoItens; histórico sem custo é estimado pelo custo
-  // unitário atual do estoque acabado (produto+frasco, depois produto,
-  // depois média do frasco). Sem nenhuma base, a venda fica fora e é
-  // contada em vendasSemCusto — nada além disso é inventado.
-  const custoPorProdutoFrasco = new Map(), custoPorProduto = new Map(),
-    somaFrasco = new Map();
-  for (const i of estoqueAcabado) {
-    if (typeof i.custoUnitario !== "number" || i.custoUnitario <= 0) continue;
-    const prod = norm(i.produto), frasco = normFrasco(i.frasco);
-    if (prod && !custoPorProdutoFrasco.has(prod + "|" + frasco))
-      custoPorProdutoFrasco.set(prod + "|" + frasco, i.custoUnitario);
-    if (prod && !custoPorProduto.has(prod)) custoPorProduto.set(prod, i.custoUnitario);
-    if (frasco) {
-      const a = somaFrasco.get(frasco) || { soma: 0, n: 0 };
-      a.soma += i.custoUnitario; a.n++; somaFrasco.set(frasco, a);
-    }
-  }
+  // a venda tem custoItens (vendas novas). Vendas antigas sem custo
+  // usam a proporção de custo do Base44 do respectivo ano, extraída
+  // das 440 vendas do Base44 (total e lucro por ano; custo = total −
+  // lucro). Ano sem base no Base44 usa a proporção geral das 440.
+  const BASE44_POR_ANO = {
+    2024: { total: 50.00, lucro: 26.00 },
+    2025: { total: 13408.79, lucro: 8909.59 },
+    2026: { total: 18134.26, lucro: 12304.03 },
+  };
+  const BASE44_GERAL = { total: 31593.05, lucro: 21239.62 };
   const custoDaVenda = (v) => {
     if (typeof v.custoItens === "number") return { custo: v.custoItens, estimado: false };
-    const prod = norm(v.essenciaProduto), frasco = normFrasco(v.tamanho || v.frasco);
-    const qtd = num(v.quantidade) || 1;
-    const unit = custoPorProdutoFrasco.get(prod + "|" + frasco) ??
-      custoPorProduto.get(prod) ??
-      (somaFrasco.has(frasco) ? somaFrasco.get(frasco).soma / somaFrasco.get(frasco).n : null);
-    return unit === null ? null : { custo: unit * qtd, estimado: true };
+    const base = BASE44_POR_ANO[yearOf(v.data)] || BASE44_GERAL;
+    const proporcaoCusto = 1 - base.lucro / base.total;
+    return { custo: num(v.precoVenda) * proporcaoCusto, estimado: true };
   };
   let faturamentoComCusto = 0, custoItensVendidos = 0,
     vendasComCusto = 0, vendasCustoEstimado = 0, vendasSemCusto = 0;
@@ -156,7 +142,8 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
     lucroBruto, lucroLiquido,
     margemLiquida: lucroLiquido !== null && faturamentoComCusto > 0
       ? lucroLiquido / faturamentoComCusto : null,
-    vendasComCusto, vendasCustoEstimado, vendasSemCusto,
+    vendasComCusto, vendasCustoEstimado,
+    vendasCustoBase44: vendasCustoEstimado, vendasSemCusto,
     faturamentoComCusto, custoItensVendidos, custoSemestre,
     estoqueAcabadoUnidades, estoqueAcabadoValor,
     valorInsumos, giroSemestre,
