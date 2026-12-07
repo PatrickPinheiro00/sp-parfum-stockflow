@@ -17,7 +17,7 @@ const cancelada = (v) => v.status === "cancelada" ||
   String(v.situacaoVenda || "").toLowerCase() === "cancelada";
 
 export function computeKPIs({ vendas = [], compras = [], clientes = [],
-  insumos = [], financeiro = [] }, year) {
+  insumos = [], financeiro = [], revendedores = [] }, year) {
   // Canceladas ficam no histórico, mas fora de todos os KPIs.
   const vAno = vendas.filter((v) => yearOf(v.data) === year && !cancelada(v));
   const cAno = compras.filter((c) => yearOf(c.data) === year);
@@ -92,7 +92,8 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
     ticketMedio: vAno.length ? faturamento / vAno.length : null,
     aReceberClientes,
     vendasAbertas: abertas.length,
-    aReceberRevendedores: null, // sem dados nesta versão
+    aReceberRevendedores: revendedores.reduce(
+      (s, r) => s + Math.max(num(r.saldoDevedor), 0), 0),
     ranking,
     clientesNovos,
     taxaRecompra,

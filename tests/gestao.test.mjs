@@ -1,0 +1,131 @@
+// Revendedores, despesas/perdas, CRM e exportação. Dados fictícios.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  cadastrarRevendedor, transferirParaRevendedor, devolverDeRevendedor,
+  acertarRevendedor, registrarDespesaPerda, historicoCliente,
+  lembreteRecompra, registrarContatoCRM, gerarCSV, backupJSON,
+} from "../js/gestao.js";
+import { computeKPIs } from "../js/kpi.js";
+
+const perto = (a, b) => assert.ok(Math.abs(a - b) < 0.005, `${a} != ${b}`);
+function base() {
+  return {
+    revendedores: [], transferencias: [], crm: [], vendas: [],
+    financeiro: [], movimentacoes: [], auditoria: [],
+    estoqueAcabado: [{ id: "ACAB-1", tipo: "perfume", produto: "Perfume Teste",
+      frasco: "50ml", quantidade: 20, custoUnitario: 10, precoVenda: 50,
+      valorCustoTotal: 200, valorVendaTotal: 1000, status: "disponivel" }],
+  };
+}
+function comRevendedor(limite = 0) {
+  return cadastrarRevendedor(base(), {
+    id: "REV-1", nome: "Revendedora Teste", limiteCredito: limite,
+    data: "2026-01-01",
+  }).estado;
+}
+
+test("consignado: transfere sem débito, devolve e acerta gerando venda", () => {
+  let e = comRevendedor();
+  let r = transferirParaRevendedor(e, {
+    revendedorId: "REV-1", estoqueAcabadoId: "ACAB-1", quantidade: 10,
+    modalidade: "consignado", data: "2026-01-02",
+  });
+  e = r.estado;
+  assert.equal(e.estoqueAcabado[0].quantidade, 10);
+  assert.equal(r.revendedor.unidadesEmPoder, 10);
+  perto(r.revendedor.saldoDevedor, 0);
+  assert.equal(e.vendas.length, 0);
+
+  r = devolverDeRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 4, data: "2026-01-10" });
+  e = r.estado;
+  assert.equal(e.estoqueAcabado[0].quantidade, 14);
+  assert.equal(r.revendedor.unidadesEmPoder, 6);
+
+  r = acertarRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 6, formaPagamento: "pix",
+    data: "2026-01-15" });
+  e = r.estado;
+  assert.equal(r.revendedor.unidadesEmPoder, 0);
+  perto(r.venda.precoVenda, 300);
+  perto(r.venda.lucroBruto, 240);
+  assert.ok(e.financeiro.some((f) => f.tipo === "recebimento_revendedor"));
+  assert.ok(r.documentos.some((d) => d.colecao === "stockflow_revendedores"));
+});
+
+test("prazo/cartão: venda e saldo na transferência, pagamento baixa saldo", () => {
+  let e = comRevendedor(1000);
+  let r = transferirParaRevendedor(e, {
+    revendedorId: "REV-1", estoqueAcabadoId: "ACAB-1", quantidade: 5,
+    modalidade: "prazo", vencimento: "2026-02-01", data: "2026-01-02",
+  });
+  e = r.estado;
+  perto(r.revendedor.saldoDevedor, 250);
+  perto(r.venda.saldo, 250);
+  assert.throws(() => devolverDeRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 1, data: "2026-01-03" }), /consignado/);
+  r = acertarRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 5, formaPagamento: "dinheiro",
+    data: "2026-01-20" });
+  perto(r.revendedor.saldoDevedor, 0);
+  assert.equal(r.estado.financeiro.find(
+    (f) => f.tipo === "conta_receber_revendedor").status, "recebido");
+  // Limite de crédito bloqueia.
+  assert.throws(() => transferirParaRevendedor(comRevendedor(100), {
+    revendedorId: "REV-1", estoqueAcabadoId: "ACAB-1", quantidade: 5,
+    modalidade: "cartao", vencimento: "2026-02-01", data: "2026-01-02",
+  }), /limite/);
+});
+
+test("despesa e perda refletem nos KPIs; perda baixa estoque pelo custo", () => {
+  let e = base();
+  e.vendas.push({ id: "V1", data: "2026-01-05", cliente: "C",
+    essenciaProduto: "Perfume Teste", precoVenda: 500, entradaCaixa: 500,
+    saldo: 0, custoItens: 100, quantidade: 10 });
+  let r = registrarDespesaPerda(e, { tipo: "despesa", categoria: "anúncios",
+    descricao: "Anúncio teste", valor: 80, data: "2026-01-06", status: "pago" });
+  e = r.estado;
+  r = registrarDespesaPerda(e, { tipo: "perda", categoria: "avaria",
+    descricao: "Frasco quebrado", estoqueAcabadoId: "ACAB-1", quantidade: 2,
+    data: "2026-01-07" });
+  e = r.estado;
+  perto(r.lancamento.valor, 20);
+  assert.equal(e.estoqueAcabado[0].quantidade, 18);
+  const k = computeKPIs(e, 2026);
+  perto(k.despesasAno, 80); perto(k.perdasAno, 20);
+  perto(k.lucroLiquido, 300);
+  assert.throws(() => registrarDespesaPerda(e, { tipo: "despesa",
+    categoria: "avaria", descricao: "x", valor: 1, data: "2026-01-08" }),
+    /Categoria/);
+});
+
+test("CRM: média de recompra, padrão 45 dias e pós-venda", () => {
+  const vendas = [
+    { cliente: "Ana", data: "2026-01-01", precoVenda: 50, saldo: 0 },
+    { cliente: "Ana", data: "2026-01-31", precoVenda: 50, saldo: 0 },
+    { cliente: "Ana", data: "2026-03-02", precoVenda: 50, saldo: 10 },
+    { cliente: "Bia", data: "2026-03-01", precoVenda: 50, saldo: 0 },
+  ];
+  assert.equal(historicoCliente(vendas, { nome: "Ana" }).length, 3);
+  const ana = lembreteRecompra(vendas, { nome: "Ana" }, "2026-03-20");
+  assert.equal(ana.mediaDias, 30);
+  assert.equal(ana.proximaRecompra, "2026-04-01");
+  assert.equal(ana.status, "futuro");
+  const bia = lembreteRecompra(vendas, { nome: "Bia" }, "2026-05-01");
+  assert.equal(bia.mediaDias, 45);
+  assert.equal(bia.status, "vencido");
+  const r = registrarContatoCRM(base(), { cliente: "Ana", tipo: "pos-venda",
+    data: "2026-03-05", observacao: "Gostou", proximoContato: "2026-04-01" });
+  assert.equal(r.estado.crm.length, 1);
+  assert.ok(r.documentos.some((d) => d.colecao === "stockflow_crm"));
+});
+
+test("exportação CSV com escape e backup JSON", () => {
+  const csv = gerarCSV([{ nome: "Ana; Maria", valor: 10 }, { nome: 'Bia "B"', valor: 5 }],
+    ["nome", "valor"]);
+  assert.match(csv, /"Ana; Maria";10/);
+  assert.match(csv, /"Bia ""B""";5/);
+  const backup = JSON.parse(backupJSON({ vendas: [1] }, "2026-01-01T00:00:00Z"));
+  assert.equal(backup.dados.vendas.length, 1);
+});

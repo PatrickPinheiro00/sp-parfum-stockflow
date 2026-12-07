@@ -32,6 +32,20 @@ individuais, dados e sincronização offline.
   visível só para quem tem permissão `importar`. Os arquivos são
   lidos no aparelho de quem importa; nenhum dado pessoal fica no
   repositório. IDs determinísticos: reimportar não duplica.
+- Revendedores: cadastro com limite de crédito, transferência
+  consignado (débito só no acerto, com devolução) / cartão / prazo
+  (venda + conta a receber), estoque em poder do revendedor, acerto
+  e saldo devedor. Coleções `stockflow_revendedores` e
+  `stockflow_transferencias_revendedor`.
+- Despesas e perdas com formulário e categorias no Financeiro,
+  refletindo no lucro líquido; perda de produto baixa o estoque
+  acabado pelo custo.
+- CRM na tela Clientes: histórico, lembrete de recompra pela média
+  do cliente (ou 45 dias) e registro de pós-venda/contatos
+  (`stockflow_crm`).
+- Backup e exportação: CSV (Excel) por coleção, backup JSON completo
+  e relatório do ano para imprimir/salvar em PDF.
+- Indicador offline/pendente de sincronização no topo.
 - Permissões individuais por pessoa e módulo (tela do administrador).
 - PWA instalável, com casca offline e Firestore offline.
 
@@ -41,8 +55,9 @@ individuais, dados e sincronização offline.
 - `js/app.js` — autenticação, navegação, telas e importador.
 - `js/kpi.js`, `js/csv.js` — cálculos e parser, testáveis isolados.
 - `js/fluxo.js` — lógica pura do fluxo compra→venda.
-- `tests/fluxo.test.mjs` — teste de todos os percursos:
-  `node --test tests/fluxo.test.mjs`.
+- `js/gestao.js` — revendedores, despesas/perdas, CRM e exportação.
+- `tests/fluxo.test.mjs`, `tests/gestao.test.mjs` — percursos:
+  `node --test tests/fluxo.test.mjs tests/gestao.test.mjs`.
 - `firebase-config.js` — configuração pública do projeto Firebase
   (a mesma do site; não é segredo, o acesso é pelas regras).
 - `firestore.rules` — regras combinadas do site + StockFlow.
@@ -54,7 +69,9 @@ individuais, dados e sincronização offline.
 - GitHub Pages: https://patrickpinheiro00.github.io/sp-parfum-stockflow/
 - O domínio `patrickpinheiro00.github.io` já estava autorizado no
   Firebase Authentication.
-- `firestore.rules` combinadas publicadas em 2026-12-07.
+- `firestore.rules` combinadas publicadas em 2026-12-07; as coleções
+  novas (revendedores, transferências e CRM) precisam da republicação
+  das regras no Firebase Console para gravar.
 - Dados entram pelo importador local, fora do repositório.
 - Contas da equipe: criar no Authentication e perfis em
   `stockflow_usuarios/{uid}` com as permissões de cada pessoa.

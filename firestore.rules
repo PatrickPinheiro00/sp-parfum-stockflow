@@ -137,11 +137,28 @@ service cloud.firestore {
       allow write: if stockflowPode("financeiro") || stockflowPode("compras") ||
         stockflowPode("vendas");
     }
+    /* Revendedores: consignado/cartão/prazo, estoque em poder,
+       devolução e acerto (permissão de vendas). */
+    match /stockflow_revendedores/{docId} {
+      allow read: if stockflowPode("vendas") || stockflowPode("dashboard") ||
+        stockflowPode("financeiro");
+      allow write: if stockflowPode("vendas");
+    }
+    match /stockflow_transferencias_revendedor/{docId} {
+      allow read: if stockflowPode("vendas") || stockflowPode("dashboard") ||
+        stockflowPode("financeiro");
+      allow write: if stockflowPode("vendas");
+    }
+    /* CRM: pós-venda, recompra e contatos (permissão de clientes). */
+    match /stockflow_crm/{docId} {
+      allow read: if stockflowPode("clientes") || stockflowPode("dashboard");
+      allow write: if stockflowPode("clientes");
+    }
     match /stockflow_auditoria/{docId} {
       allow read: if isAdmin();
       allow create: if stockflowPode("importar") || stockflowPode("vendas") ||
         stockflowPode("compras") || stockflowPode("estoque") ||
-        stockflowPode("financeiro");
+        stockflowPode("financeiro") || stockflowPode("clientes");
       allow update, delete: if false;
     }
     match /{document=**} {

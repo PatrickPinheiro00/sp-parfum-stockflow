@@ -23,6 +23,12 @@ import {
   registrarVendaOperacional, cancelarVendaOperacional,
   CANAIS_VENDA, TIPOS_VENDA, TIPOS_PRODUTO,
 } from "./fluxo.js";
+import {
+  cadastrarRevendedor, transferirParaRevendedor, devolverDeRevendedor,
+  acertarRevendedor, registrarDespesaPerda, historicoCliente,
+  lembreteRecompra, registrarContatoCRM, gerarCSV, backupJSON,
+  CATEGORIAS_DESPESA, CATEGORIAS_PERDA, TIPOS_CONTATO_CRM,
+} from "./gestao.js?v=1";
 
 const ADMIN_EMAIL = "patrick.pinheiro00@gmail.com";
 const COL = {
@@ -37,6 +43,9 @@ const COL = {
   movimentacoes: "stockflow_movimentacoes",
   financeiro: "stockflow_financeiro",
   auditoria: "stockflow_auditoria",
+  revendedores: "stockflow_revendedores",
+  transferencias: "stockflow_transferencias_revendedor",
+  crm: "stockflow_crm",
 };
 const PERMISSOES = ["dashboard", "clientes", "vendas", "compras", "financeiro", "estoque", "importar", "admin"];
 
@@ -52,7 +61,20 @@ let auth, db;
 let usuario = null;      // usuário do Firebase Auth
 let perfil = null;       // documento em stockflow_usuarios
 let dados = { clientes: [], vendas: [], compras: [], comprasItens: [],
-  estoqueAcabado: [], insumos: [], lotesAmbar: [], movimentacoes: [], financeiro: [] };
+  estoqueAcabado: [], insumos: [], lotesAmbar: [], movimentacoes: [], financeiro: [],
+  revendedores: [], transferencias: [], crm: [] };
+let gravacoesPendentes = 0;
+let regrasGestaoPendentes = false;
+function atualizarSync() {
+  const el = $("#sync-label");
+  if (!el) return;
+  if (!navigator.onLine) {
+    el.textContent = "Offline — dados locais" +
+      (gravacoesPendentes ? " · " + gravacoesPendentes + " pendente(s) de sincronização" : "");
+  } else if (gravacoesPendentes) {
+    el.textContent = "Sincronizando… " + gravacoesPendentes + " pendente(s)";
+  } else el.textContent = "Sincronizado";
+}
 let dadosCarregados = false;
 let anoSelecionado = new Date().getFullYear();
 let rotaAtual = "inicio";
@@ -145,10 +167,15 @@ async function carregarDados() {
     const snap = await getDocs(collection(db, nome));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   };
+  const lerSeguro = async (nome, permitido) => {
+    try { return await ler(nome, permitido); }
+    catch (e) { regrasGestaoPendentes = true; return []; }
+  };
   try {
     [dados.clientes, dados.vendas, dados.compras, dados.comprasItens,
      dados.estoqueAcabado, dados.insumos, dados.lotesAmbar,
-     dados.movimentacoes, dados.financeiro] = await Promise.all([
+     dados.movimentacoes, dados.financeiro, dados.revendedores,
+     dados.transferencias, dados.crm] = await Promise.all([
       ler(COL.clientes, pode("clientes") || pode("dashboard") || pode("vendas")),
       ler(COL.vendas, pode("vendas") || pode("dashboard") || pode("financeiro")),
       ler(COL.compras, pode("compras") || pode("dashboard") || pode("financeiro")),
@@ -160,9 +187,12 @@ async function carregarDados() {
         pode("financeiro") || pode("dashboard")),
       ler(COL.financeiro, pode("financeiro") || pode("dashboard") ||
         pode("compras") || pode("vendas")),
+      lerSeguro(COL.revendedores, pode("vendas") || pode("dashboard") || pode("financeiro")),
+      lerSeguro(COL.transferencias, pode("vendas") || pode("dashboard") || pode("financeiro")),
+      lerSeguro(COL.crm, pode("clientes") || pode("dashboard")),
     ]);
     dadosCarregados = true;
-    $("#sync-label").textContent = navigator.onLine ? "Sincronizado" : "Offline — dados locais";
+    atualizarSync();
   } catch (e) {
     $("#sync-label").textContent = "Erro ao carregar dados";
     toast("Erro ao carregar dados. Verifique sua permissão e conexão.");
@@ -193,6 +223,8 @@ function estadoFluxo() {
     estoqueAcabado: dados.estoqueAcabado, compras: dados.compras,
     vendas: dados.vendas, financeiro: dados.financeiro,
     movimentacoes: dados.movimentacoes, auditoria: [], envasamentos: [],
+    revendedores: dados.revendedores, transferencias: dados.transferencias,
+    crm: dados.crm,
   };
 }
 
@@ -205,7 +237,8 @@ async function executarFluxo(funcao, entrada, mensagemOk) {
       batch.set(doc(db, docu.colecao, docu.id),
         { ...docu.dados, atualizadoEm: serverTimestamp() }, { merge: true });
     }
-    await batch.commit();
+    gravacoesPendentes++; atualizarSync();
+    try { await batch.commit(); } finally { gravacoesPendentes--; atualizarSync(); }
     toast(mensagemOk);
     await carregarDados();
     navegar(rotaAtual);
@@ -230,6 +263,8 @@ const ROTAS = [
   { id: "mais", rotulo: "Mais", permissao: null },
   { id: "clientes", rotulo: "Clientes", permissao: "clientes", secundaria: true },
   { id: "compras", rotulo: "Compras", permissao: "compras", secundaria: true },
+  { id: "revendedores", rotulo: "Revendedores", permissao: "vendas", secundaria: true },
+  { id: "exportar", rotulo: "Backup e exportação", permissao: "dashboard", secundaria: true },
   { id: "importar", rotulo: "Importar dados", permissao: "importar", secundaria: true },
   { id: "permissoes", rotulo: "Permissões", permissao: "admin", secundaria: true },
 ];
@@ -256,6 +291,7 @@ function navegar(rota) {
     inicio: telaDashboard, vendas: telaVendas, estoque: telaEstoque,
     financeiro: telaFinanceiro, mais: telaMais, clientes: telaClientes,
     compras: telaCompras, importar: telaImportar, permissoes: telaPermissoes,
+    revendedores: telaRevendedores, exportar: telaExportar,
   };
   (telas[rota] || telaDashboard)(view);
   view.focus({ preventScroll: true });
@@ -294,6 +330,8 @@ function telaDashboard(view) {
         k.ticketMedio ? "ticket médio " + brl(k.ticketMedio) : "")}
       ${kpiCard("A receber (clientes)", brl(k.aReceberClientes),
         k.vendasAbertas ? { texto: k.vendasAbertas + " venda(s) com saldo aberto", alerta: true } : "sem saldo aberto")}
+      ${kpiCard("A receber (revendedores)", brl(k.aReceberRevendedores || 0),
+        dados.revendedores.length + " revendedor(es) cadastrado(s)")}
       ${kpiCard("Clientes novos " + k.ano, String(k.clientesNovos),
         k.taxaRecompra !== null ? "recompra " + Math.round(k.taxaRecompra * 100) + "% de " + k.totalClientes + " clientes" : "")}
       ${kpiCard("Descontos em compras " + k.ano, brl(k.descontosCompras),
@@ -470,7 +508,44 @@ function telaVendas(view) {
 /* ---------------- Clientes ---------------- */
 
 function telaClientes(view) {
+  const lembretes = dados.clientes
+    .map((c) => lembreteRecompra(dados.vendas, c, hojeISO()))
+    .filter(Boolean)
+    .sort((a, b) => a.diasRestantes - b.diasRestantes);
+  const devidos = lembretes.filter((l) => l.diasRestantes <= 0);
+  const contatos = [...dados.crm]
+    .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 30);
   view.innerHTML = `
+    <section class="section" style="margin-top:0"><h2>CRM — recompra</h2>
+    <div class="list">${devidos.slice(0, 30).map((l) => `
+      <article class="row-card">
+        <div class="row-main"><span class="row-title">${esc(l.cliente)}
+          <span class="badge warn">${l.status === "hoje" ? "recomprar hoje" : "vencido há " + Math.abs(l.diasRestantes) + " dia(s)"}</span></span>
+        <span class="row-value">${brl(l.totalComprado)}</span></div>
+        <div class="row-sub">última compra ${dataBR(l.ultimaCompra)} ·
+          média ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "padrão"}) ·
+          prevista ${dataBR(l.proximaRecompra)}
+          ${l.saldoAberto > 0.005 ? "· saldo " + brl(l.saldoAberto) : ""}</div>
+      </article>`).join("") || semDados("Nenhuma recompra vencida.")}</div></section>
+    <section class="section"><h2>Registrar pós-venda / contato</h2>
+    <form id="form-crm" class="card form-grid">
+      <label>Cliente<input id="crm-cliente" list="crm-clientes" required>
+        <datalist id="crm-clientes">${dados.clientes.map((c) =>
+          `<option value="${esc(c.nome)}">`).join("")}</datalist></label>
+      ${campoData("crm-data", "Data")}
+      <label>Tipo<select id="crm-tipo">${TIPOS_CONTATO_CRM.map((t) =>
+        `<option value="${t}">${t}</option>`).join("")}</select></label>
+      <label>Próximo contato<input id="crm-proximo" type="date"></label>
+      <label class="form-wide">Observação<input id="crm-obs"></label>
+      <button class="btn btn-gold" type="submit">Registrar contato</button>
+    </form>
+    <div class="list" style="margin-top:10px">${contatos.map((c) => `
+      <article class="row-card">
+        <div class="row-main"><span class="row-title">${esc(c.cliente)}
+          <span class="badge">${esc(c.tipo)}</span></span></div>
+        <div class="row-sub">${dataBR(c.data)}${c.observacao ? " · " + esc(c.observacao) : ""}
+          ${c.proximoContato ? "· próximo " + dataBR(c.proximoContato) : ""}</div>
+      </article>`).join("")}</div></section>
     <div class="toolbar"><label>Buscar cliente
       <input id="c-busca" type="search" placeholder="Nome…"></label></div>
     <div class="totals" id="c-totais"></div>
@@ -487,11 +562,30 @@ function telaClientes(view) {
           ${c.saldoAberto > 0.005 ? `<span class="badge warn">saldo ${brl(c.saldoAberto)}</span>` : ""}</span>
         <span class="row-value">${brl(c.totalComprado)}</span></div>
         <div class="row-sub">${c.quantidadeVendas || 0} compra(s) · última ${dataBR(c.ultimaCompra)}
-          ${c.vendasPendentes ? "· " + c.vendasPendentes + " pendente(s)" : ""}</div>
+          ${c.vendasPendentes ? "· " + c.vendasPendentes + " pendente(s)" : ""}
+          ${(() => { const l = lembreteRecompra(dados.vendas, c, hojeISO());
+            return l ? "· recompra prevista " + dataBR(l.proximaRecompra) +
+              " (média " + l.mediaDias + "d)" : ""; })()}
+          ${historicoCliente(dados.vendas, c).slice(0, 3).map((v) =>
+            `<br>${dataBR(v.data)} · ${esc(v.essenciaProduto)} · ${brl(v.precoVenda)}`).join("")}
+        </div>
       </article>`).join("") || semDados("Nenhum cliente encontrado.");
   };
   $("#c-busca").addEventListener("input", render);
   render();
+  const formCRM = $("#form-crm");
+  if (formCRM) formCRM.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const nome = $("#crm-cliente").value.trim();
+    const cliente = dados.clientes.find((c) =>
+      c.nome.toLowerCase() === nome.toLowerCase());
+    await executarFluxo(registrarContatoCRM, {
+      id: idOperacional("CRM"), cliente: nome,
+      clienteId: cliente ? cliente.id : "", data: $("#crm-data").value,
+      tipo: $("#crm-tipo").value, observacao: $("#crm-obs").value,
+      proximoContato: $("#crm-proximo").value,
+    }, "Contato registrado.");
+  });
 }
 
 /* ---------------- Compras (histórico) ---------------- */
@@ -728,6 +822,8 @@ const ROTULOS_FINANCEIRO = {
   conta_receber: "Conta a receber", estorno_recebimento: "Estorno de recebimento",
   estorno_conta_receber: "Estorno de conta a receber",
   despesa: "Despesa", perda: "Perda",
+  conta_receber_revendedor: "Conta a receber (revendedor)",
+  recebimento_revendedor: "Recebimento (revendedor)",
 };
 
 function telaFinanceiro(view) {
@@ -741,7 +837,31 @@ function telaFinanceiro(view) {
     .reduce((soma, f) => soma + (f.valor || 0), 0);
   const aReceberFluxo = lancamentos.filter((f) => f.tipo === "conta_receber" && f.status === "aberta")
     .reduce((soma, f) => soma + (f.valor || 0), 0);
-  view.innerHTML = `
+  const formDespesa = pode("financeiro") ? `
+    <section class="section" style="margin-top:0"><h2>Despesa ou perda</h2>
+    <form id="form-despesa" class="card form-grid">
+      <label>Tipo<select id="fd-tipo">
+        <option value="despesa">Despesa</option>
+        <option value="perda">Perda</option></select></label>
+      <label>Categoria<select id="fd-categoria"></select></label>
+      ${campoData("fd-data", "Data")}
+      <label>Valor (R$)<input id="fd-valor" type="number" min="0" step="0.01"></label>
+      <label>Descrição<input id="fd-descricao" required></label>
+      <label>Situação (despesa)<select id="fd-status">
+        <option value="pago">Pago</option>
+        <option value="a_pagar">A pagar</option></select></label>
+      <label>Vencimento (a pagar)<input id="fd-vencimento" type="date"></label>
+      <label>Produto acabado (perda, opcional)<select id="fd-item">
+        <option value="">Nenhum</option>
+        ${dados.estoqueAcabado.filter((i) => (i.quantidade || 0) > 0).map((i) =>
+          `<option value="${esc(i.id)}">${esc(i.produto)} · ${esc(i.frasco)} · ${i.quantidade} un</option>`).join("")}
+      </select></label>
+      <label>Quantidade da perda<input id="fd-qtd" type="number" min="1" step="1"></label>
+      <p class="form-wide kpi-note">Despesa e perda entram no lucro líquido.
+        Perda de produto baixa o estoque; sem valor, usa o custo.</p>
+      <button class="btn btn-gold" type="submit">Lançar</button>
+    </form></section>` : "";
+  view.innerHTML = formDespesa + `
     <div class="kpi-grid">
       ${kpiCard("Recebido " + k.ano, brl(k.recebido), "entrada de caixa registrada")}
       ${kpiCard("A receber (clientes)", brl(k.aReceberClientes),
@@ -767,7 +887,9 @@ function telaFinanceiro(view) {
             ${f.cliente ? "· " + esc(f.cliente) : ""}
             ${f.formaPagamento ? "· " + esc(f.formaPagamento) : ""}
             ${f.compraId ? "· compra " + esc(f.compraId) : ""}
-            ${f.vendaId ? "· venda " + esc(f.vendaId) : ""}</div>
+            ${f.vendaId ? "· venda " + esc(f.vendaId) : ""}
+            ${f.categoria ? "· " + esc(f.categoria) : ""}
+            ${f.descricao && ["despesa", "perda"].includes(f.tipo) ? "· " + esc(f.descricao) : ""}</div>
           ${f.cobrancaPreparada && f.status === "aberta" && f.textoCobranca
             ? `<div class="row-sub" style="margin-top:6px">Cobrança preparada: ${esc(f.textoCobranca)}</div>` : ""}
         </article>`).join("") || semDados("Nenhum lançamento do fluxo ainda.")}</div>
@@ -781,12 +903,225 @@ function telaFinanceiro(view) {
             · total ${brl(v.precoVenda)} · recebido ${brl(v.entradaCaixa)}</div>
         </article>`).join("") || semDados("Nenhum saldo aberto.")}</div>
     </section>`;
+  const formD = $("#form-despesa");
+  if (formD) {
+    const atualizarCategorias = () => {
+      const cats = $("#fd-tipo").value === "perda" ? CATEGORIAS_PERDA : CATEGORIAS_DESPESA;
+      $("#fd-categoria").innerHTML = cats.map((c) => `<option>${esc(c)}</option>`).join("");
+    };
+    $("#fd-tipo").addEventListener("change", atualizarCategorias);
+    atualizarCategorias();
+    formD.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      await executarFluxo(registrarDespesaPerda, {
+        tipo: $("#fd-tipo").value, categoria: $("#fd-categoria").value,
+        data: $("#fd-data").value, valor: $("#fd-valor").value,
+        descricao: $("#fd-descricao").value, status: $("#fd-status").value,
+        vencimento: $("#fd-vencimento").value,
+        estoqueAcabadoId: $("#fd-item").value,
+        quantidade: $("#fd-qtd").value,
+      }, "Lançamento registrado.");
+    });
+  }
+}
+
+/* ---------------- Revendedores ---------------- */
+
+function telaRevendedores(view) {
+  const comSaldo = dados.estoqueAcabado.filter((i) => (i.quantidade || 0) > 0);
+  const opcoesRev = dados.revendedores.filter((r) => r.ativo !== false)
+    .map((r) => `<option value="${esc(r.id)}">${esc(r.nome)}</option>`).join("");
+  const opcoesItem = comSaldo.map((i) =>
+    `<option value="${esc(i.id)}" data-preco="${i.precoVenda || 0}">${esc(i.produto)} · ${esc(i.frasco)} · ${i.quantidade} un</option>`).join("");
+  const emPoder = dados.revendedores.flatMap((r) =>
+    (r.estoqueEmPoder || []).map((i) => ({ rev: r, item: i })));
+  const opcoesEmPoder = emPoder.map(({ rev, item }) =>
+    `<option value="${esc(rev.id)}|${esc(item.estoqueAcabadoId)}">${esc(rev.nome)} — ${esc(item.produto)} · ${esc(item.frasco)} · ${item.quantidade} un (${esc(item.modalidade || "consignado")})</option>`).join("");
+  view.innerHTML = `
+    ${regrasGestaoPendentes ? `<div class="alert-box">As regras novas do Firestore
+      (revendedores/CRM) ainda precisam ser publicadas no Firebase Console
+      para gravar nesta tela.</div>` : ""}
+    <section class="section" style="margin-top:0"><h2>Novo revendedor</h2>
+    <form id="form-revendedor" class="card form-grid">
+      <label>Nome<input id="rv-nome" required></label>
+      <label>Contato<input id="rv-contato" placeholder="WhatsApp"></label>
+      <label>Limite de crédito (R$, 0 = sem limite)
+        <input id="rv-limite" type="number" min="0" step="0.01" value="0"></label>
+      <button class="btn btn-gold" type="submit">Cadastrar revendedor</button>
+    </form></section>
+    <section class="section"><h2>Transferir para revendedor</h2>
+    <form id="form-transferencia" class="card form-grid">
+      <label>Revendedor<select id="tr-rev" required><option value="">Selecione…</option>${opcoesRev}</select></label>
+      <label>Produto (estoque com saldo)<select id="tr-item" required><option value="">Selecione…</option>${opcoesItem}</select></label>
+      ${campoData("tr-data", "Data")}
+      <label>Quantidade<input id="tr-qtd" type="number" min="1" step="1" value="1" required></label>
+      <label>Preço unitário (R$)<input id="tr-preco" type="number" min="0" step="0.01" required></label>
+      <label>Modalidade<select id="tr-modalidade">
+        <option value="consignado">Consignado</option>
+        <option value="cartao">Cartão de crédito</option>
+        <option value="prazo">Prazo</option></select></label>
+      <label>Vencimento (cartão/prazo)<input id="tr-vencimento" type="date"></label>
+      <p class="form-wide kpi-note">Consignado: débito só no acerto, pode devolver.
+        Cartão/prazo: já gera venda e conta a receber do revendedor.</p>
+      <button class="btn btn-gold" type="submit">Transferir (baixa o estoque)</button>
+    </form></section>
+    <section class="section"><h2>Acerto / devolução</h2>
+    <form id="form-acerto" class="card form-grid">
+      <label>Produto em poder do revendedor<select id="ac-item" required>
+        <option value="">Selecione…</option>${opcoesEmPoder}</select></label>
+      ${campoData("ac-data", "Data")}
+      <label>Quantidade<input id="ac-qtd" type="number" min="1" step="1" value="1" required></label>
+      <label>Ação<select id="ac-acao">
+        <option value="acerto">Acerto (vendeu/pagou)</option>
+        <option value="devolucao">Devolução (só consignado)</option></select></label>
+      <label>Forma do acerto<select id="ac-forma">
+        <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option>
+        <option value="prazo">Prazo</option><option value="cartao">Cartão</option></select></label>
+      <label>Vencimento (prazo/cartão)<input id="ac-vencimento" type="date"></label>
+      <button class="btn btn-gold" type="submit">Registrar</button>
+    </form></section>
+    <section class="section"><h2>Revendedores</h2>
+    <div class="list">${dados.revendedores.map((r) => `
+      <article class="row-card">
+        <div class="row-main"><span class="row-title">${esc(r.nome)}
+          ${r.saldoDevedor > 0.005 ? `<span class="badge warn">saldo ${brl(r.saldoDevedor)}</span>` : ""}</span>
+        <span class="row-value">${r.unidadesEmPoder || 0} un em poder</span></div>
+        <div class="row-sub">${r.contato ? esc(r.contato) + " · " : ""}
+          valor em poder ${brl(r.valorEmPoder || 0)}
+          ${r.limiteCredito ? "· limite " + brl(r.limiteCredito) : ""}
+          ${(r.estoqueEmPoder || []).map((i) =>
+            `<br>${esc(i.produto)} ${esc(i.frasco)}: ${i.quantidade} un (${esc(i.modalidade || "consignado")})`).join("")}
+        </div>
+      </article>`).join("") || semDados("Nenhum revendedor cadastrado.")}</div></section>
+    <section class="section"><h2>Transferências e acertos recentes</h2>
+    <div class="list">${[...dados.transferencias]
+      .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 50)
+      .map((t) => `<article class="row-card">
+        <div class="row-main"><span class="row-title">${esc(t.revendedor)}
+          <span class="badge">${esc(t.modalidade)}</span></span>
+        <span class="row-value">${t.total ? brl(t.total) : t.quantidade + " un"}</span></div>
+        <div class="row-sub">${dataBR(t.data)} · ${esc(t.produto)} · ${esc(t.frasco)} · ${t.quantidade} un
+          ${t.vencimento ? "· vence " + dataBR(t.vencimento) : ""}</div>
+      </article>`).join("") || semDados("Nenhuma transferência ainda.")}</div></section>`;
+  $("#form-revendedor").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await executarFluxo(cadastrarRevendedor, {
+      id: idOperacional("REV"), nome: $("#rv-nome").value,
+      contato: $("#rv-contato").value,
+      limiteCredito: Number($("#rv-limite").value || 0), data: hojeISO(),
+    }, "Revendedor cadastrado.");
+  });
+  $("#tr-item").addEventListener("change", (ev) => {
+    const opt = ev.target.selectedOptions[0];
+    if (opt && opt.dataset.preco) $("#tr-preco").value = opt.dataset.preco;
+  });
+  $("#form-transferencia").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await executarFluxo(transferirParaRevendedor, {
+      id: idOperacional("TRF-REV"), revendedorId: $("#tr-rev").value,
+      estoqueAcabadoId: $("#tr-item").value, data: $("#tr-data").value,
+      quantidade: Number($("#tr-qtd").value),
+      precoUnitario: Number($("#tr-preco").value),
+      modalidade: $("#tr-modalidade").value,
+      vencimento: $("#tr-vencimento").value,
+    }, "Transferência registrada.");
+  });
+  $("#form-acerto").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const [revendedorId, estoqueAcabadoId] = $("#ac-item").value.split("|");
+    const base = { revendedorId, estoqueAcabadoId, data: $("#ac-data").value,
+      quantidade: Number($("#ac-qtd").value) };
+    if ($("#ac-acao").value === "devolucao") {
+      await executarFluxo(devolverDeRevendedor,
+        { ...base, id: idOperacional("DEV-REV") }, "Devolução registrada.");
+    } else {
+      await executarFluxo(acertarRevendedor, { ...base,
+        id: idOperacional("ACE-REV"), formaPagamento: $("#ac-forma").value,
+        vencimento: $("#ac-vencimento").value }, "Acerto registrado.");
+    }
+  });
+}
+
+/* ---------------- Backup e exportação ---------------- */
+
+const EXPORTACOES = [
+  ["clientes", "Clientes"], ["vendas", "Vendas"], ["compras", "Compras"],
+  ["estoqueAcabado", "Estoque acabado"], ["insumos", "Insumos"],
+  ["lotesAmbar", "Lotes âmbar"], ["financeiro", "Financeiro"],
+  ["movimentacoes", "Movimentações"], ["revendedores", "Revendedores"],
+  ["transferencias", "Transferências revendedor"], ["crm", "CRM"],
+];
+function baixarArquivo(nome, conteudo, tipo) {
+  const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+  const a = document.createElement("a");
+  a.href = url; a.download = nome; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function telaExportar(view) {
+  view.innerHTML = `
+    <div class="alert-box">Exporta os dados já carregados neste aparelho.
+      CSV abre no Excel; o relatório abre para imprimir/salvar em PDF.</div>
+    <section class="section"><h2>Excel (CSV)</h2>
+      <div class="menu-list">${EXPORTACOES.map(([id, rotulo]) =>
+        `<button type="button" data-exportar="${id}">${rotulo}
+          <span>${(dados[id] || []).length} registro(s)</span></button>`).join("")}
+      </div></section>
+    <section class="section"><h2>Backup completo</h2>
+      <div class="card"><p>Arquivo JSON com todos os dados carregados.</p>
+      <p><button class="btn btn-gold" id="btn-backup" type="button">Baixar backup JSON</button></p></div>
+    </section>
+    <section class="section"><h2>Relatório PDF</h2>
+      <div class="card"><p>Resumo do ano selecionado (${anoSelecionado}) para imprimir ou salvar em PDF.</p>
+      <p><button class="btn btn-gold" id="btn-relatorio" type="button">Abrir relatório</button></p></div>
+    </section>`;
+  view.querySelectorAll("[data-exportar]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = b.dataset.exportar;
+      baixarArquivo("stockflow-" + id + "-" + hojeISO() + ".csv",
+        "\ufeff" + gerarCSV(dados[id] || []), "text/csv;charset=utf-8");
+    }));
+  $("#btn-backup").addEventListener("click", () => {
+    const { ...todos } = dados;
+    baixarArquivo("stockflow-backup-" + hojeISO() + ".json",
+      backupJSON(todos), "application/json");
+  });
+  $("#btn-relatorio").addEventListener("click", () => {
+    const k = computeKPIs(dados, anoSelecionado);
+    const linha = (r, v) => `<tr><td>${esc(r)}</td><td style="text-align:right">${esc(v)}</td></tr>`;
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+      <title>SP Parfum StockFlow — ${k.ano}</title>
+      <style>body{font-family:Arial,sans-serif;color:#17352b;padding:32px}
+      h1{color:#06402B}table{width:100%;border-collapse:collapse}
+      td{padding:8px;border-bottom:1px solid #eee3cf}</style></head><body>
+      <h1>SP Parfum StockFlow — relatório ${k.ano}</h1>
+      <p>Gerado em ${dataBR(hojeISO())}</p><table>
+      ${linha("Faturamento", brl(k.faturamento))}
+      ${linha("Recebido", brl(k.recebido))}
+      ${linha("Vendas", k.numeroVendas)}
+      ${linha("Ticket médio", k.ticketMedio ? brl(k.ticketMedio) : "—")}
+      ${linha("A receber (clientes)", brl(k.aReceberClientes))}
+      ${linha("A receber (revendedores)", brl(k.aReceberRevendedores || 0))}
+      ${linha("Despesas", brl(k.despesasAno))}
+      ${linha("Perdas", brl(k.perdasAno))}
+      ${linha("Lucro bruto (vendas com custo)", k.lucroBruto === null ? "aguardando dados" : brl(k.lucroBruto))}
+      ${linha("Lucro líquido", k.lucroLiquido === null ? "aguardando dados" : brl(k.lucroLiquido))}
+      ${linha("Estoque acabado", dados.estoqueAcabado.reduce((s, i) => s + (i.quantidade || 0), 0) + " un")}
+      ${linha("Valor em insumos", brl(k.valorInsumos))}
+      </table><h2>Mais vendidos</h2><table>
+      ${k.ranking.map((r) => linha(r.nome, r.quantidade + " · " + brl(r.valor))).join("")}
+      </table><script>window.print()<\/script></body></html>`;
+    const janela = window.open("", "_blank");
+    if (!janela) { toast("Permita pop-ups para abrir o relatório."); return; }
+    janela.document.write(html); janela.document.close();
+  });
 }
 
 function telaMais(view) {
   const itens = [
     ["clientes", "Clientes", dados.clientes.length + " cadastrado(s)"],
     ["compras", "Compras", "histórico, sem abastecer insumos"],
+    ["revendedores", "Revendedores", "consignado, cartão, prazo, devolução e acerto"],
+    ["exportar", "Backup e exportação", "CSV (Excel), backup JSON e relatório PDF"],
     ["importar", "Importar dados", "clientes, vendas, compras e estoque via CSV local"],
     ["permissoes", "Permissões", "acesso individual da equipe"],
   ].filter(([id]) => { const r = ROTAS.find((x) => x.id === id); return !r.permissao || pode(r.permissao); });
@@ -1073,8 +1408,8 @@ $("#year-select").addEventListener("change", (ev) => {
   anoSelecionado = Number(ev.target.value);
   navegar(rotaAtual);
 });
-window.addEventListener("online", () => { $("#sync-label").textContent = "Sincronizado"; });
-window.addEventListener("offline", () => { $("#sync-label").textContent = "Offline — dados locais"; });
+window.addEventListener("online", atualizarSync);
+window.addEventListener("offline", atualizarSync);
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("service-worker.js").catch(() => {});
