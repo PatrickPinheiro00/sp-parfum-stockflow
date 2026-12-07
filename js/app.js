@@ -384,20 +384,7 @@ function telaVendas(view) {
         <option value="prazo">Prazo</option></select></label>
       <label>Vencimento (prazo)<input id="nv-vencimento" type="date"></label>
       <button class="btn btn-gold" type="submit">Confirmar venda (baixa o estoque)</button>
-    </form></section>    <section class="section"><h2>Lançar no estoque acabado (sem produção)</h2>
-    <form id="form-manual-acabado" class="card form-grid">
-      <label>Produto<input id="nm-produto" required></label>
-      <label>Tipo<select id="nm-tipo">${TIPOS_PRODUTO.map((t) =>
-        `<option value="${t}">${t}</option>`).join("")}</select></label>
-      <label>Frasco<input id="nm-frasco" placeholder="50ml" required></label>
-      <label>Quantidade<input id="nm-quantidade" type="number" min="1" step="1" required></label>
-      <label>Custo unitário (R$)<input id="nm-custo" type="number" min="0" step="0.01" required></label>
-      <label>Preço de venda (R$)<input id="nm-preco" type="number" min="0" step="0.01" required></label>
-      ${campoData("nm-data", "Data do lançamento")}
-      <label>Observações<input id="nm-obs"></label>
-      <button class="btn btn-gold" type="submit">Lançar no estoque acabado</button>
-    </form></section>
-` : "";
+    </form></section>` : "";
   view.innerHTML = formVenda + `
     <div class="toolbar">
       <label>Buscar<input id="v-busca" type="search" placeholder="Cliente, essência…"></label>
@@ -611,7 +598,20 @@ function telaEstoque(view) {
         <textarea id="ne-insumos" rows="4" required
           placeholder="Frasco 50ml;10&#10;Válvula;10"></textarea></label>
       <button class="btn btn-gold" type="submit">Envasar (custo real do lote)</button>
-    </form></section>` : "";
+    </form></section>    <section class="section"><h2>Lançar no estoque acabado (sem produção)</h2>
+    <form id="form-manual-acabado" class="card form-grid">
+      <label>Produto<input id="nm-produto" required></label>
+      <label>Tipo<select id="nm-tipo">${TIPOS_PRODUTO.map((t) =>
+        `<option value="${t}">${t}</option>`).join("")}</select></label>
+      <label>Frasco<input id="nm-frasco" placeholder="50ml" required></label>
+      <label>Quantidade<input id="nm-quantidade" type="number" min="1" step="1" required></label>
+      <label>Custo unitário (R$)<input id="nm-custo" type="number" min="0" step="0.01" required></label>
+      <label>Preço de venda (R$)<input id="nm-preco" type="number" min="0" step="0.01" required></label>
+      ${campoData("nm-data", "Data do lançamento")}
+      <label>Observações<input id="nm-obs"></label>
+      <button class="btn btn-gold" type="submit">Lançar no estoque acabado</button>
+    </form></section>
+` : "";
 
   view.innerHTML = `
     <div class="totals">
