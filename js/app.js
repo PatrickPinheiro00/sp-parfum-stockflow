@@ -15,6 +15,11 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { parseCSV, toNumber, slug } from "./csv.js";
 import { computeKPIs, availableYears } from "./kpi.js";
+import {
+  registrarCompraOperacional, registrarProducao, registrarEnvasamento,
+  registrarVendaOperacional, cancelarVendaOperacional,
+  CANAIS_VENDA, TIPOS_VENDA, TIPOS_PRODUTO,
+} from "./fluxo.js";
 
 const ADMIN_EMAIL = "patrick.pinheiro00@gmail.com";
 const COL = {
@@ -24,6 +29,10 @@ const COL = {
   compras: "stockflow_compras",
   comprasItens: "stockflow_compras_itens",
   estoqueAcabado: "stockflow_estoque_acabado",
+  insumos: "stockflow_insumos",
+  lotesAmbar: "stockflow_lotes_ambar",
+  movimentacoes: "stockflow_movimentacoes",
+  financeiro: "stockflow_financeiro",
   auditoria: "stockflow_auditoria",
 };
 const PERMISSOES = ["dashboard", "clientes", "vendas", "compras", "financeiro", "estoque", "importar", "admin"];
@@ -39,7 +48,8 @@ const dataBR = (iso) => iso && /^\d{4}-\d{2}-\d{2}/.test(iso)
 let auth, db;
 let usuario = null;      // usuário do Firebase Auth
 let perfil = null;       // documento em stockflow_usuarios
-let dados = { clientes: [], vendas: [], compras: [], comprasItens: [], estoqueAcabado: [] };
+let dados = { clientes: [], vendas: [], compras: [], comprasItens: [],
+  estoqueAcabado: [], insumos: [], lotesAmbar: [], movimentacoes: [], financeiro: [] };
 let dadosCarregados = false;
 let anoSelecionado = new Date().getFullYear();
 let rotaAtual = "inicio";
@@ -133,12 +143,20 @@ async function carregarDados() {
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   };
   try {
-    [dados.clientes, dados.vendas, dados.compras, dados.comprasItens, dados.estoqueAcabado] = await Promise.all([
-      ler(COL.clientes, pode("clientes") || pode("dashboard")),
-      ler(COL.vendas, pode("vendas") || pode("dashboard")),
-      ler(COL.compras, pode("compras") || pode("dashboard")),
+    [dados.clientes, dados.vendas, dados.compras, dados.comprasItens,
+     dados.estoqueAcabado, dados.insumos, dados.lotesAmbar,
+     dados.movimentacoes, dados.financeiro] = await Promise.all([
+      ler(COL.clientes, pode("clientes") || pode("dashboard") || pode("vendas")),
+      ler(COL.vendas, pode("vendas") || pode("dashboard") || pode("financeiro")),
+      ler(COL.compras, pode("compras") || pode("dashboard") || pode("financeiro")),
       ler(COL.comprasItens, pode("compras")),
-      ler(COL.estoqueAcabado, pode("estoque") || pode("dashboard")),
+      ler(COL.estoqueAcabado, pode("estoque") || pode("dashboard") || pode("vendas")),
+      ler(COL.insumos, pode("estoque") || pode("compras") || pode("dashboard")),
+      ler(COL.lotesAmbar, pode("estoque") || pode("dashboard")),
+      ler(COL.movimentacoes, pode("estoque") || pode("compras") || pode("vendas") ||
+        pode("financeiro") || pode("dashboard")),
+      ler(COL.financeiro, pode("financeiro") || pode("dashboard") ||
+        pode("compras") || pode("vendas")),
     ]);
     dadosCarregados = true;
     $("#sync-label").textContent = navigator.onLine ? "Sincronizado" : "Offline — dados locais";
@@ -155,6 +173,48 @@ function montarAnos() {
   if (!anos.includes(anoSelecionado)) anoSelecionado = anos[0];
   $("#year-select").innerHTML = anos.map((a) =>
     `<option value="${a}"${a === anoSelecionado ? " selected" : ""}>${a}</option>`).join("");
+}
+
+/* ---------------- Fluxo operacional ----------------
+   A lógica pura fica em fluxo.js; aqui só montamos o estado a partir
+   do que foi carregado, executamos e gravamos os documentos em lote. */
+
+const hojeISO = () => new Date().toLocaleDateString("en-CA");
+const idOperacional = (prefixo) =>
+  prefixo + "-" + Date.now().toString(36).toUpperCase() + "-" +
+  Math.random().toString(36).slice(2, 6).toUpperCase();
+
+function estadoFluxo() {
+  return {
+    insumos: dados.insumos, lotesAmbar: dados.lotesAmbar,
+    estoqueAcabado: dados.estoqueAcabado, compras: dados.compras,
+    vendas: dados.vendas, financeiro: dados.financeiro,
+    movimentacoes: dados.movimentacoes, auditoria: [], envasamentos: [],
+  };
+}
+
+async function executarFluxo(funcao, entrada, mensagemOk) {
+  try {
+    const resultado = funcao(estadoFluxo(),
+      { ...entrada, usuario: usuario ? usuario.email : "" });
+    const batch = writeBatch(db);
+    for (const docu of resultado.documentos) {
+      batch.set(doc(db, docu.colecao, docu.id),
+        { ...docu.dados, atualizadoEm: serverTimestamp() }, { merge: true });
+    }
+    await batch.commit();
+    toast(mensagemOk);
+    await carregarDados();
+    navegar(rotaAtual);
+    return resultado;
+  } catch (e) {
+    toast(e.message || "Não foi possível concluir.");
+    return null;
+  }
+}
+
+function campoData(id, rotulo) {
+  return `<label>${rotulo}<input id="${id}" type="date" value="${hojeISO()}"></label>`;
 }
 
 /* ---------------- Navegação ---------------- */
@@ -235,17 +295,23 @@ function telaDashboard(view) {
         k.taxaRecompra !== null ? "recompra " + Math.round(k.taxaRecompra * 100) + "% de " + k.totalClientes + " clientes" : "")}
       ${kpiCard("Descontos em compras " + k.ano, brl(k.descontosCompras),
         k.numeroCompras + " compra(s) · fretes " + brl(k.fretesCompras))}
-      ${kpiCard("Lucro bruto / líquido", null, "despesas e perdas zeradas; falta custo por lote", true)}
+      ${k.lucroBruto === null
+        ? kpiCard("Lucro bruto / líquido", null, "despesas e perdas zeradas; falta venda com custo de lote", true)
+        : kpiCard("Lucro bruto / líquido", brl(k.lucroBruto) + " / " + brl(k.lucroLiquido),
+            k.vendasComCusto + " venda(s) com custo" +
+            (k.margemLiquida !== null ? " · margem " + Math.round(k.margemLiquida * 100) + "%" : ""))}
       ${dados.estoqueAcabado.length
         ? kpiCard("Estoque acabado", dados.estoqueAcabado.reduce((s, i) => s + (i.quantidade || 0), 0) + " un",
             brl(dados.estoqueAcabado.reduce((s, i) => s + (i.valorCustoTotal || 0), 0)) + " a custo")
         : kpiCard("Estoque acabado", null, "importe estoque-acabado.csv", true)}
-      ${kpiCard("Valor em insumos", brl(0), "nenhum insumo em estoque")}
+      ${kpiCard("Valor em insumos", brl(k.valorInsumos),
+        dados.insumos.length ? dados.insumos.length + " insumo(s) cadastrado(s)" : "nenhum insumo em estoque")}
       ${kpiCard("Giro de estoque (semestre)", null, "depende do custo dos itens vendidos", true)}
       ${dados.estoqueAcabado.length
         ? kpiCard("Abaixo do mínimo (5)", String(dados.estoqueAcabado.filter((i) => (i.quantidade || 0) < 5).length), "produtos acabados")
         : kpiCard("Abaixo do mínimo", null, "depende do estoque acabado", true)}
-      ${kpiCard("Perdas " + k.ano, brl(0), "sem perdas no período")}
+      ${kpiCard("Perdas " + k.ano, brl(k.perdasAno),
+        k.perdasAno ? "lançadas no financeiro" : "sem perdas no período")}
       ${kpiCard("Recebido por forma", brl(k.recebidoPorForma.pix + k.recebidoPorForma.dinheiro + k.recebidoPorForma.prazo), "Pix " + brl(k.recebidoPorForma.pix) + " · dinheiro " + brl(k.recebidoPorForma.dinheiro) + " · prazo " + brl(k.recebidoPorForma.prazo) + " · sem forma " + brl(k.recebidoPorForma.naoInformado))}
     </div>
 
@@ -292,7 +358,33 @@ function badgePagamento(v) {
 
 function telaVendas(view) {
   const situacoes = [...new Set(dados.vendas.map((v) => v.situacaoVenda).filter(Boolean))].sort();
-  view.innerHTML = `
+  const comSaldo = dados.estoqueAcabado.filter((i) => (i.quantidade || 0) > 0);
+  const formVenda = pode("vendas") ? `
+    <section class="section" style="margin-top:0"><h2>Nova venda</h2>
+    <form id="form-venda" class="card form-grid">
+      <label>Produto (estoque acabado com saldo)
+        <select id="nv-item" required>
+          <option value="">Selecione…</option>
+          ${comSaldo.map((i) => `<option value="${esc(i.id)}" data-preco="${i.precoVenda || 0}">
+            ${esc(i.produto)} · ${esc(i.frasco)} · ${i.quantidade} un · custo ${brl(i.custoUnitario)}</option>`).join("")}
+        </select></label>
+      <label>Cliente<input id="nv-cliente" list="nv-clientes" required>
+        <datalist id="nv-clientes">${dados.clientes.map((c) =>
+          `<option value="${esc(c.nome)}">`).join("")}</datalist></label>
+      ${campoData("nv-data", "Data")}
+      <label>Quantidade<input id="nv-qtd" type="number" min="1" step="1" value="1" required></label>
+      <label>Preço unitário (R$)<input id="nv-preco" type="number" min="0" step="0.01" required></label>
+      <label>Canal<select id="nv-canal">${CANAIS_VENDA.map((c) =>
+        `<option${c === "Presencial" ? " selected" : ""}>${c}</option>`).join("")}</select></label>
+      <label>Tipo<select id="nv-tipo">${TIPOS_VENDA.map((t) =>
+        `<option value="${t}">${t}</option>`).join("")}</select></label>
+      <label>Forma de pagamento<select id="nv-forma">
+        <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option>
+        <option value="prazo">Prazo</option></select></label>
+      <label>Vencimento (prazo)<input id="nv-vencimento" type="date"></label>
+      <button class="btn btn-gold" type="submit">Confirmar venda (baixa o estoque)</button>
+    </form></section>` : "";
+  view.innerHTML = formVenda + `
     <div class="toolbar">
       <label>Buscar<input id="v-busca" type="search" placeholder="Cliente, essência…"></label>
       <label>Ano<select id="v-ano"><option value="">Todos</option>
@@ -324,13 +416,52 @@ function telaVendas(view) {
         <div class="row-main"><span class="row-title">${esc(v.cliente)}${badgePagamento(v)}</span>
         <span class="row-value">${brl(v.precoVenda)}</span></div>
         <div class="row-sub">${dataBR(v.data)} · ${esc(v.tipoProduto)} · ${esc(v.essenciaProduto)} · ${esc(v.tamanho)}
+          ${v.quantidade ? "· " + v.quantidade + " un" : ""}
+          ${v.canalVenda ? "· " + esc(v.canalVenda) : ""}
+          ${v.tipoVenda ? "· " + esc(v.tipoVenda) : ""}
+          ${v.formaPagamento ? "· " + esc(v.formaPagamento) : ""}
           ${v.situacaoVenda ? "· " + esc(v.situacaoVenda) : ""}
-          ${v.saldo > 0.005 ? "· saldo " + brl(v.saldo) : ""}</div>
+          ${v.saldo > 0.005 ? "· saldo " + brl(v.saldo) : ""}
+          ${typeof v.lucroBruto === "number" && v.status !== "cancelada"
+            ? "· lucro " + brl(v.lucroBruto) : ""}</div>
+        ${v.operacional && v.status !== "cancelada" && pode("vendas")
+          ? `<p style="margin:8px 0 0"><button type="button" class="btn btn-ghost"
+              data-cancelar-venda="${esc(v.id)}">Cancelar venda (estornar)</button></p>` : ""}
       </article>`).join("") || semDados("Nenhuma venda encontrada.");
+    view.querySelectorAll("[data-cancelar-venda]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm("Cancelar esta venda? Estoque e financeiro serão estornados, sem apagar o histórico.")) return;
+        await executarFluxo(cancelarVendaOperacional,
+          { vendaId: b.dataset.cancelarVenda, data: hojeISO() },
+          "Venda cancelada com estorno.");
+      }));
   };
   ["v-busca", "v-ano", "v-pag", "v-sit"].forEach((id) =>
     $("#" + id).addEventListener("input", render));
   render();
+  const form = $("#form-venda");
+  if (form) {
+    $("#nv-item").addEventListener("change", (ev) => {
+      const opt = ev.target.selectedOptions[0];
+      if (opt && opt.dataset.preco) $("#nv-preco").value = opt.dataset.preco;
+    });
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const clienteNome = $("#nv-cliente").value.trim();
+      const cliente = dados.clientes.find((c) =>
+        c.nome.toLowerCase() === clienteNome.toLowerCase());
+      await executarFluxo(registrarVendaOperacional, {
+        id: idOperacional("VEN-OP"), data: $("#nv-data").value,
+        cliente: clienteNome, clienteId: cliente ? cliente.id : "",
+        estoqueAcabadoId: $("#nv-item").value,
+        quantidade: Number($("#nv-qtd").value),
+        precoUnitario: Number($("#nv-preco").value),
+        canal: $("#nv-canal").value, tipoVenda: $("#nv-tipo").value,
+        formaPagamento: $("#nv-forma").value,
+        vencimento: $("#nv-vencimento").value,
+      }, "Venda confirmada e estoque baixado.");
+    });
+  }
 }
 
 /* ---------------- Clientes ---------------- */
@@ -364,22 +495,58 @@ function telaClientes(view) {
 
 function telaCompras(view) {
   const lista = [...dados.compras].sort((a, b) => (b.data || "").localeCompare(a.data || ""));
-  const total = lista.reduce((s, c) => s + (c.totalRegistrado || 0), 0);
-  view.innerHTML = `
+  const total = lista.reduce((s, c) => s + (c.totalRegistrado ?? c.totalAPagar ?? 0), 0);
+  const formCompra = pode("compras") ? `
+    <section class="section" style="margin-top:0"><h2>Nova compra (recebimento total)</h2>
+    <form id="form-compra" class="card form-grid">
+      <label>Fornecedor<input id="nc-fornecedor" required></label>
+      ${campoData("nc-data", "Data")}
+      <label>Pagamento<select id="nc-pagamento">
+        <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option>
+        <option value="cartao">Cartão de crédito</option></select></label>
+      <label>Vencimento do cartão<input id="nc-vencimento" type="date"></label>
+      <label>Frete (R$)<input id="nc-frete" type="number" min="0" step="0.01" value="0"></label>
+      <label>Desconto (R$)<input id="nc-desconto" type="number" min="0" step="0.01" value="0"></label>
+      <label class="form-wide">Itens — uma linha por item:
+        nome;etapa(producao/envase);unidade;quantidade;valorTotal
+        <textarea id="nc-itens" rows="5" required
+          placeholder="Essência X;producao;ml;100;120,00&#10;Frasco 50ml;envase;un;50;75,00"></textarea></label>
+      <p class="form-wide kpi-note">O frete entra rateado no custo do insumo.
+        O desconto não reduz o custo: vira lançamento financeiro rastreável.
+        Dinheiro/Pix são pagos no ato; cartão gera conta a pagar.</p>
+      <button class="btn btn-gold" type="submit">Receber compra e abastecer insumos</button>
+    </form></section>` : "";
+  view.innerHTML = formCompra + `
     <div class="alert-box">Compras importadas são <strong>somente registro histórico</strong>:
-      não abasteceram o estoque de insumos.</div>
+      não abasteceram o estoque de insumos. Compras novas pelo formulário acima
+      abastecem os insumos no recebimento total.</div>
     <div class="totals" style="margin-top:14px">
       <span><strong>${lista.length}</strong> compra(s)</span>
       <span>Total registrado <strong>${brl(total)}</strong></span></div>
     <div class="list">${lista.map((c) => `
       <article class="row-card">
-        <div class="row-main"><span class="row-title">${esc(c.fornecedorRegistrado || "Fornecedor não anotado")}</span>
-        <span class="row-value">${brl(c.totalRegistrado)}</span></div>
+        <div class="row-main"><span class="row-title">${esc(c.fornecedorRegistrado || c.fornecedor || "Fornecedor não anotado")}
+          ${c.operacional ? '<span class="badge ok">abasteceu insumos</span>'
+            : '<span class="badge">histórico</span>'}</span>
+        <span class="row-value">${brl(c.totalRegistrado ?? c.totalAPagar)}</span></div>
         <div class="row-sub">${dataBR(c.data)} · ${c.quantidadeItens || 0} item(ns)
-          ${c.pagamentoRegistrado ? "· " + esc(c.pagamentoRegistrado) : ""}
+          ${c.pagamentoRegistrado || c.pagamento ? "· " + esc(c.pagamentoRegistrado || c.pagamento) : ""}
+          ${c.vencimento ? "· vence " + dataBR(c.vencimento) : ""}
           ${c.desconto ? "· desconto " + brl(c.desconto) : ""}
           ${c.frete ? "· frete " + brl(c.frete) : ""}</div>
       </article>`).join("") || semDados("Nenhuma compra registrada.")}</div>`;
+  const form = $("#form-compra");
+  if (form) form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await executarFluxo(registrarCompraOperacional, {
+      id: idOperacional("COMP-OP"), fornecedor: $("#nc-fornecedor").value,
+      data: $("#nc-data").value, pagamento: $("#nc-pagamento").value,
+      vencimento: $("#nc-vencimento").value,
+      frete: Number($("#nc-frete").value || 0),
+      desconto: Number($("#nc-desconto").value || 0),
+      itens: $("#nc-itens").value,
+    }, "Compra recebida e insumos abastecidos.");
+  });
 }
 
 /* ---------------- Estoque / Financeiro / Mais ---------------- */
@@ -389,22 +556,92 @@ function telaEstoque(view) {
     (a.tipo + a.produto + a.frasco).localeCompare(b.tipo + b.produto + b.frasco));
   const unidades = lista.reduce((s, i) => s + (i.quantidade || 0), 0);
   const custo = lista.reduce((s, i) => s + (i.valorCustoTotal || 0), 0);
+  const insumos = [...dados.insumos].sort((a, b) =>
+    (a.etapa + a.nome).localeCompare(b.etapa + b.nome));
+  const valorInsumos = insumos.reduce((s, i) => s + (i.valorEstoque || 0), 0);
+  const lotes = [...dados.lotesAmbar].sort((a, b) =>
+    (b.dataProducao || "").localeCompare(a.dataProducao || ""));
+  const lotesComSaldo = lotes.filter((l) => (l.volumeDisponivel || 0) > 0);
+  const movimentacoes = [...dados.movimentacoes]
+    .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 50);
+
+  const formProducao = pode("estoque") ? `
+    <section class="section"><h2>Produção → lote âmbar</h2>
+    <form id="form-producao" class="card form-grid">
+      <label>Produto<input id="np-produto" required></label>
+      <label>Tipo<select id="np-tipo">${TIPOS_PRODUTO.map((t) =>
+        `<option value="${t}">${t}</option>`).join("")}</select></label>
+      ${campoData("np-data", "Data da produção")}
+      <label>Volume do lote (L)<input id="np-volume" type="number" min="0" step="0.001" required></label>
+      <label>Dias de maceração (vazio = padrão do tipo)
+        <input id="np-maceracao" type="number" min="0" step="1" placeholder="perfume 15 · demais 0"></label>
+      <label class="form-wide">Insumos de produção — uma linha por insumo: nome;quantidade
+        <textarea id="np-insumos" rows="4" required
+          placeholder="Essência X;50&#10;Base Perfume;450"></textarea></label>
+      <button class="btn btn-gold" type="submit">Produzir (baixa os insumos)</button>
+    </form></section>
+    <section class="section"><h2>Envasamento → estoque acabado</h2>
+    <form id="form-envase" class="card form-grid">
+      <label>Lote âmbar<select id="ne-lote" required>
+        <option value="">Selecione…</option>
+        ${lotesComSaldo.map((l) => `<option value="${esc(l.id)}">
+          ${esc(l.produto)} · ${esc(l.tipo)} · ${l.volumeDisponivel} ${esc(l.unidadeVolume || "L")}
+          · libera ${dataBR(l.dataLiberacao)}</option>`).join("")}
+      </select></label>
+      ${campoData("ne-data", "Data do envase")}
+      <label>Volume usado (L)<input id="ne-volume" type="number" min="0" step="0.001" required></label>
+      <label>Unidades produzidas<input id="ne-unidades" type="number" min="1" step="1" required></label>
+      <label>Frasco<input id="ne-frasco" placeholder="50ml" required></label>
+      <label>Preço de venda (R$)<input id="ne-preco" type="number" min="0" step="0.01" required></label>
+      <label class="form-wide">Insumos de envase — uma linha por insumo: nome;quantidade
+        <textarea id="ne-insumos" rows="4" required
+          placeholder="Frasco 50ml;10&#10;Válvula;10"></textarea></label>
+      <button class="btn btn-gold" type="submit">Envasar (custo real do lote)</button>
+    </form></section>` : "";
+
   view.innerHTML = `
-    <div class="alert-box">Estoque acabado importado do Base44. Insumos, produção,
-      âmbar e envasamento serão alimentados pelo fluxo nas próximas etapas;
-      as compras históricas não abasteceram insumos.</div>
-    <div class="totals" style="margin-top:14px">
-      <span><strong>${lista.length}</strong> linha(s)</span>
-      <span><strong>${unidades}</strong> unidade(s)</span>
-      <span>Custo <strong>${brl(custo)}</strong></span></div>
-    <div class="toolbar"><label>Buscar produto
+    <div class="totals">
+      <span>Acabado: <strong>${lista.length}</strong> linha(s) ·
+        <strong>${unidades}</strong> unidade(s) · custo <strong>${brl(custo)}</strong></span>
+      <span>Insumos: <strong>${insumos.length}</strong> item(ns) ·
+        <strong>${brl(valorInsumos)}</strong></span>
+      <span>Âmbar: <strong>${lotesComSaldo.length}</strong> lote(s) com saldo</span></div>
+    <div class="toolbar"><label>Buscar produto acabado
       <input id="e-busca" type="search" placeholder="Nome, tipo ou frasco…"></label></div>
     <div class="list" id="e-lista"></div>
-    <section class="section"><h2>Próximos módulos do fluxo</h2><div class="menu-list">
-      <button type="button" disabled>Insumos<span>cadastro e saldo por etapa de uso</span></button>
-      <button type="button" disabled>Produção e maceração<span>perfume 15 dias; demais sem maceramento</span></button>
-      <button type="button" disabled>Estoque âmbar e envasamento<span>custo real por lote</span></button>
-    </div></section>`;
+    ${formProducao}
+    <section class="section"><h2>Insumos</h2>
+      <div class="list">${insumos.map((i) => `
+        <article class="row-card">
+          <div class="row-main"><span class="row-title">${esc(i.nome)}
+            <span class="badge">${esc(i.etapa)}</span></span>
+          <span class="row-value">${i.quantidade} ${esc(i.unidade)}</span></div>
+          <div class="row-sub">custo unitário ${brl(i.custoUnitario)} ·
+            valor em estoque ${brl(i.valorEstoque)}</div>
+        </article>`).join("") || semDados("Nenhum insumo abastecido ainda. Registre uma compra operacional.")}</div>
+    </section>
+    <section class="section"><h2>Estoque âmbar</h2>
+      <div class="list">${lotes.map((l) => `
+        <article class="row-card">
+          <div class="row-main"><span class="row-title">${esc(l.produto)}
+            <span class="badge">${esc(l.tipo)}</span>
+            <span class="badge ${l.status === "liberado" ? "ok" : "warn"}">${esc(l.status)}</span></span>
+          <span class="row-value">${l.volumeDisponivel} ${esc(l.unidadeVolume || "L")}</span></div>
+          <div class="row-sub">produzido ${dataBR(l.dataProducao)} · liberação ${dataBR(l.dataLiberacao)}
+            · custo do lote ${brl(l.custoTotal)}</div>
+        </article>`).join("") || semDados("Nenhum lote âmbar ainda.")}</div>
+    </section>
+    <section class="section"><h2>Movimentações recentes</h2>
+      <div class="list">${movimentacoes.map((m) => `
+        <article class="row-card">
+          <div class="row-main"><span class="row-title">${esc(m.tipo)}</span>
+          <span class="row-value">${m.quantidade} ${esc(m.unidade || "")}</span></div>
+          <div class="row-sub">${dataBR(m.data)} · ${esc(m.produto || m.insumo || "")}
+            ${m.origemTipo ? "· " + esc(m.origemTipo) + " " + esc(m.origemId || "") : ""}
+            ${typeof m.custo === "number" ? "· custo " + brl(m.custo) : ""}</div>
+        </article>`).join("") || semDados("Nenhuma movimentação registrada.")}</div>
+    </section>`;
+
   const render = () => {
     const busca = $("#e-busca").value.toLowerCase();
     const filtrada = lista.filter((i) => !busca ||
@@ -415,17 +652,67 @@ function telaEstoque(view) {
           ${i.quantidade < 5 ? '<span class="badge warn">abaixo de 5</span>' : ""}</span>
         <span class="row-value">${i.quantidade || 0} un</span></div>
         <div class="row-sub">${esc(i.tipo)} · ${esc(i.frasco)} · custo ${brl(i.custoUnitario)}
-          · venda ${brl(i.precoVenda)} · ${esc(i.status)}</div>
-      </article>`).join("") || semDados("Nenhum item de estoque acabado importado.");
+          · venda ${brl(i.precoVenda)} · ${esc(i.status)}
+          ${i.loteAmbarId ? "· lote " + esc(i.loteAmbarId) : ""}</div>
+      </article>`).join("") || semDados("Nenhum item de estoque acabado.");
   };
   $("#e-busca").addEventListener("input", render);
   render();
+
+  const formProducaoEl = $("#form-producao");
+  if (formProducaoEl) formProducaoEl.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    await executarFluxo(registrarProducao, {
+      id: idOperacional("AMB"), produto: $("#np-produto").value,
+      tipo: $("#np-tipo").value, data: $("#np-data").value,
+      volume: Number($("#np-volume").value),
+      diasMaceracao: $("#np-maceracao").value,
+      insumos: $("#np-insumos").value,
+    }, "Lote âmbar produzido.");
+  });
+  const formEnvase = $("#form-envase");
+  if (formEnvase) formEnvase.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const entrada = {
+      id: idOperacional("ENV"), estoqueAcabadoId: idOperacional("ACAB"),
+      loteAmbarId: $("#ne-lote").value, data: $("#ne-data").value,
+      volumeUsado: Number($("#ne-volume").value),
+      unidades: Number($("#ne-unidades").value),
+      frasco: $("#ne-frasco").value, precoVenda: Number($("#ne-preco").value),
+      insumos: $("#ne-insumos").value,
+    };
+    // Antes da liberação: avisa e pede confirmação, sem travar.
+    const lote = dados.lotesAmbar.find((l) => l.id === entrada.loteAmbarId);
+    if (lote && entrada.data < lote.dataLiberacao) {
+      const ok = confirm("Este lote está em maceração até " +
+        dataBR(lote.dataLiberacao) + ". Envasar antes da liberação mesmo assim?");
+      if (!ok) return;
+      entrada.confirmouAntesLiberacao = true;
+    }
+    await executarFluxo(registrarEnvasamento, entrada,
+      "Envasamento concluído e estoque acabado atualizado.");
+  });
 }
+
+const ROTULOS_FINANCEIRO = {
+  pagamento_compra: "Pagamento de compra", conta_pagar: "Conta a pagar",
+  desconto_obtido: "Desconto obtido", recebimento_venda: "Recebimento de venda",
+  conta_receber: "Conta a receber", estorno_recebimento: "Estorno de recebimento",
+  estorno_conta_receber: "Estorno de conta a receber",
+  despesa: "Despesa", perda: "Perda",
+};
 
 function telaFinanceiro(view) {
   const k = computeKPIs(dados, anoSelecionado);
-  const abertas = dados.vendas.filter((v) => (v.saldo || 0) > 0.005)
+  const abertas = dados.vendas.filter((v) => (v.saldo || 0) > 0.005 &&
+      v.status !== "cancelada")
     .sort((a, b) => (a.data || "").localeCompare(b.data || ""));
+  const lancamentos = [...dados.financeiro]
+    .sort((a, b) => (b.data || "").localeCompare(a.data || ""));
+  const aPagar = lancamentos.filter((f) => f.tipo === "conta_pagar" && f.status === "aberta")
+    .reduce((soma, f) => soma + (f.valor || 0), 0);
+  const aReceberFluxo = lancamentos.filter((f) => f.tipo === "conta_receber" && f.status === "aberta")
+    .reduce((soma, f) => soma + (f.valor || 0), 0);
   view.innerHTML = `
     <div class="kpi-grid">
       ${kpiCard("Recebido " + k.ano, brl(k.recebido), "entrada de caixa registrada")}
@@ -433,7 +720,30 @@ function telaFinanceiro(view) {
         { texto: k.vendasAbertas + " venda(s) com saldo", alerta: k.vendasAbertas > 0 })}
       ${kpiCard("Compras registradas " + k.ano, brl(k.totalCompras), "somente histórico")}
       ${kpiCard("Descontos obtidos " + k.ano, brl(k.descontosCompras), "rastreáveis por compra")}
+      ${kpiCard("Contas a pagar (cartão)", brl(aPagar), "compras operacionais em aberto")}
+      ${kpiCard("Contas a receber (prazo)", brl(aReceberFluxo), "cobrança preparada para enviar")}
+      ${k.lucroBruto === null
+        ? kpiCard("Lucro bruto / líquido", null, "falta venda com custo de lote", true)
+        : kpiCard("Lucro bruto / líquido", brl(k.lucroBruto) + " / " + brl(k.lucroLiquido),
+            "despesas " + brl(k.despesasAno) + " · perdas " + brl(k.perdasAno))}
     </div>
+    <section class="section"><h2>Lançamentos do fluxo</h2>
+      <div class="list">${lancamentos.slice(0, 100).map((f) => `
+        <article class="row-card">
+          <div class="row-main"><span class="row-title">${esc(ROTULOS_FINANCEIRO[f.tipo] || f.tipo)}
+            <span class="badge ${f.status === "aberta" ? "warn" : "ok"}">${esc(f.status || "")}</span></span>
+          <span class="row-value">${brl(f.valor)}</span></div>
+          <div class="row-sub">${dataBR(f.data)}
+            ${f.vencimento && f.vencimento !== f.data ? "· vence " + dataBR(f.vencimento) : ""}
+            ${f.fornecedor ? "· " + esc(f.fornecedor) : ""}
+            ${f.cliente ? "· " + esc(f.cliente) : ""}
+            ${f.formaPagamento ? "· " + esc(f.formaPagamento) : ""}
+            ${f.compraId ? "· compra " + esc(f.compraId) : ""}
+            ${f.vendaId ? "· venda " + esc(f.vendaId) : ""}</div>
+          ${f.cobrancaPreparada && f.status === "aberta" && f.textoCobranca
+            ? `<div class="row-sub" style="margin-top:6px">Cobrança preparada: ${esc(f.textoCobranca)}</div>` : ""}
+        </article>`).join("") || semDados("Nenhum lançamento do fluxo ainda.")}</div>
+    </section>
     <section class="section"><h2>Vendas com saldo aberto</h2>
       <div class="list">${abertas.map((v) => `
         <article class="row-card">

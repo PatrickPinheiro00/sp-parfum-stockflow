@@ -82,15 +82,17 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /stockflow_clientes/{docId} {
-      allow read: if stockflowPode("clientes") || stockflowPode("dashboard");
+      allow read: if stockflowPode("clientes") || stockflowPode("dashboard") ||
+        stockflowPode("vendas");
       allow write: if stockflowPode("clientes") || stockflowPode("importar");
     }
     match /stockflow_vendas/{docId} {
       allow read: if stockflowPode("vendas") || stockflowPode("dashboard") || stockflowPode("financeiro");
       allow write: if stockflowPode("vendas") || stockflowPode("importar");
     }
-    /* Compras históricas importadas: somente registro, sem abastecer
-       insumos — a regra não cria movimentação de estoque nenhuma. */
+    /* Compras: as históricas importadas são somente registro, sem
+       abastecer insumos; as operacionais (recebimento total) gravam
+       também em stockflow_insumos/movimentacoes/financeiro. */
     match /stockflow_compras/{docId} {
       allow read: if stockflowPode("compras") || stockflowPode("dashboard") || stockflowPode("financeiro");
       allow write: if stockflowPode("compras") || stockflowPode("importar");
@@ -100,12 +102,46 @@ service cloud.firestore {
       allow write: if stockflowPode("compras") || stockflowPode("importar");
     }
     match /stockflow_estoque_acabado/{docId} {
+      allow read: if stockflowPode("estoque") || stockflowPode("dashboard") ||
+        stockflowPode("vendas");
+      /* estoque: envasamento; vendas: baixa na confirmação e estorno
+         no cancelamento; importar: carga inicial. */
+      allow write: if stockflowPode("estoque") || stockflowPode("vendas") ||
+        stockflowPode("importar");
+    }
+    /* Fluxo operacional compra → produção → âmbar → envasamento → venda. */
+    match /stockflow_insumos/{docId} {
+      allow read: if stockflowPode("estoque") || stockflowPode("compras") ||
+        stockflowPode("dashboard");
+      /* compras: recebimento abastece; estoque: baixa em produção/envase. */
+      allow write: if stockflowPode("estoque") || stockflowPode("compras");
+    }
+    match /stockflow_lotes_ambar/{docId} {
       allow read: if stockflowPode("estoque") || stockflowPode("dashboard");
-      allow write: if stockflowPode("estoque") || stockflowPode("importar");
+      allow write: if stockflowPode("estoque");
+    }
+    match /stockflow_movimentacoes/{docId} {
+      allow read: if stockflowPode("estoque") || stockflowPode("compras") ||
+        stockflowPode("vendas") || stockflowPode("financeiro") ||
+        stockflowPode("dashboard");
+      /* Trilha imutável: só cria, nunca altera nem apaga. */
+      allow create: if stockflowPode("estoque") || stockflowPode("compras") ||
+        stockflowPode("vendas") || stockflowPode("financeiro");
+      allow update, delete: if false;
+    }
+    match /stockflow_financeiro/{docId} {
+      allow read: if stockflowPode("financeiro") || stockflowPode("dashboard") ||
+        stockflowPode("compras") || stockflowPode("vendas");
+      /* compras: pagamento/conta a pagar/desconto; vendas: recebimento/
+         conta a receber/estorno; financeiro: despesas e perdas. */
+      allow write: if stockflowPode("financeiro") || stockflowPode("compras") ||
+        stockflowPode("vendas");
     }
     match /stockflow_auditoria/{docId} {
       allow read: if isAdmin();
-      allow create: if stockflowPode("importar") || stockflowPode("vendas") || stockflowPode("compras");
+      allow create: if stockflowPode("importar") || stockflowPode("vendas") ||
+        stockflowPode("compras") || stockflowPode("estoque") ||
+        stockflowPode("financeiro");
       allow update, delete: if false;
     }
     match /{document=**} {

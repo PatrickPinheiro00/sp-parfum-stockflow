@@ -17,8 +17,17 @@ individuais, dados e sincronização offline.
 - Clientes, vendas (com situação e status de pagamento, busca e
   filtros), estoque acabado importado do Base44 e financeiro
   (recebido, a receber, saldos abertos).
-- Compras somente como registro histórico: **não abastecem insumos**
-  e não geram saldo de estoque.
+- Compras importadas somente como registro histórico: **não abastecem
+  insumos**. Compras novas pelo formulário são operacionais, com
+  recebimento total abastecendo os insumos.
+- Fluxo operacional completo compra → produção → lote âmbar (maceração
+  perfume 15 dias, demais 0, editável; envasar antes avisa e pede
+  confirmação) → envasamento com custo real do lote → estoque acabado
+  → venda com baixa na confirmação (canal/tipo separados, Pix/dinheiro/
+  prazo) e cancelamento com estorno de estoque e financeiro.
+  Frete entra rateado no custo do insumo; desconto não reduz custo e
+  vira lançamento financeiro rastreável. Cada etapa grava
+  movimentações e auditoria.
 - Importador local de CSVs (clientes, vendas, compras, itens e estoque acabado),
   visível só para quem tem permissão `importar`. Os arquivos são
   lidos no aparelho de quem importa; nenhum dado pessoal fica no
@@ -31,6 +40,9 @@ individuais, dados e sincronização offline.
 - `index.html`, `styles.css` — telas e layout verde/dourado/creme.
 - `js/app.js` — autenticação, navegação, telas e importador.
 - `js/kpi.js`, `js/csv.js` — cálculos e parser, testáveis isolados.
+- `js/fluxo.js` — lógica pura do fluxo compra→venda.
+- `tests/fluxo.test.mjs` — teste de todos os percursos:
+  `node --test tests/fluxo.test.mjs`.
 - `firebase-config.js` — configuração pública do projeto Firebase
   (a mesma do site; não é segredo, o acesso é pelas regras).
 - `firestore.rules` — regras combinadas do site + StockFlow.

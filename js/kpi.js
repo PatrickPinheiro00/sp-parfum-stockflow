@@ -13,8 +13,13 @@ export function availableYears(vendas, compras) {
   return [...years].sort((a, b) => b - a);
 }
 
-export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) {
-  const vAno = vendas.filter((v) => yearOf(v.data) === year);
+const cancelada = (v) => v.status === "cancelada" ||
+  String(v.situacaoVenda || "").toLowerCase() === "cancelada";
+
+export function computeKPIs({ vendas = [], compras = [], clientes = [],
+  insumos = [], financeiro = [] }, year) {
+  // Canceladas ficam no histórico, mas fora de todos os KPIs.
+  const vAno = vendas.filter((v) => yearOf(v.data) === year && !cancelada(v));
   const cAno = compras.filter((c) => yearOf(c.data) === year);
 
   const faturamento = vAno.reduce((s, v) => s + num(v.precoVenda), 0);
@@ -29,7 +34,7 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) 
 
   // A receber: saldo aberto das vendas (clientes). Revendedores ainda
   // não têm dados nesta versão.
-  const abertas = vendas.filter((v) => num(v.saldo) > 0.005);
+  const abertas = vendas.filter((v) => num(v.saldo) > 0.005 && !cancelada(v));
   const aReceberClientes = abertas.reduce((s, v) => s + num(v.saldo), 0);
 
   const rankingMap = new Map();
@@ -37,7 +42,7 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) 
     const nome = (v.essenciaProduto || "").trim();
     if (!nome) continue;
     const r = rankingMap.get(nome) || { nome, quantidade: 0, valor: 0 };
-    r.quantidade++; r.valor += num(v.precoVenda);
+    r.quantidade += num(v.quantidade) || 1; r.valor += num(v.precoVenda);
     rankingMap.set(nome, r);
   }
   const ranking = [...rankingMap.values()]
@@ -61,6 +66,23 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) 
     vendasPorCanal[canal] = (vendasPorCanal[canal] || 0) + 1;
   }
 
+  // Lucro só das vendas com custo registrado (operacionais); o
+  // histórico importado não tem custo por item e não entra na conta.
+  const comCusto = vAno.filter((v) => typeof v.custoItens === "number");
+  const faturamentoComCusto = comCusto.reduce((s, v) => s + num(v.precoVenda), 0);
+  const custoItensVendidos = comCusto.reduce((s, v) => s + num(v.custoItens), 0);
+  const lucroBruto = comCusto.length ? faturamentoComCusto - custoItensVendidos : null;
+  const finAno = financeiro.filter((f) => yearOf(f.data) === year &&
+    !["estornado", "cancelado"].includes(f.status));
+  const despesasAno = finAno.filter((f) => f.tipo === "despesa")
+    .reduce((s, f) => s + num(f.valor), 0);
+  const perdasAno = finAno.filter((f) => f.tipo === "perda")
+    .reduce((s, f) => s + num(f.valor), 0);
+  const lucroLiquido = lucroBruto === null ? null : lucroBruto - despesasAno - perdasAno;
+  const valorInsumos = insumos.reduce((s, i) =>
+    s + (typeof i.valorEstoque === "number" ? i.valorEstoque
+      : num(i.quantidade) * num(i.custoUnitario)), 0);
+
   return {
     ano: year,
     faturamento,
@@ -77,12 +99,15 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) 
     totalClientes: clientes.length,
     descontosCompras: cAno.reduce((s, c) => s + num(c.desconto), 0),
     fretesCompras: cAno.reduce((s, c) => s + num(c.frete), 0),
-    totalCompras: cAno.reduce((s, c) => s + num(c.totalRegistrado), 0),
+    totalCompras: cAno.reduce((s, c) =>
+      s + num(c.totalRegistrado ?? c.totalAPagar), 0),
     numeroCompras: cAno.length,
-    // KPIs fechados que dependem de módulos ainda não alimentados:
-    lucroBruto: null, lucroLiquido: null, margemLiquida: null,
+    lucroBruto, lucroLiquido,
+    margemLiquida: lucroLiquido !== null && faturamentoComCusto > 0
+      ? lucroLiquido / faturamentoComCusto : null,
+    vendasComCusto: comCusto.length, faturamentoComCusto, custoItensVendidos,
     estoqueAcabadoUnidades: null, estoqueAcabadoValor: null,
-    valorInsumos: 0, giroSemestre: null, abaixoMinimo: null,
-    despesasAno: 0, perdasAno: 0, vendasPorTipo, vendasPorCanal, recebidoPorForma,
+    valorInsumos, giroSemestre: null, abaixoMinimo: null,
+    despesasAno, perdasAno, vendasPorTipo, vendasPorCanal, recebidoPorForma,
   };
 }
