@@ -75,13 +75,14 @@ async function onAuthChange(user) {
   try {
     perfil = await carregarPerfil(user);
   } catch (e) {
-    mostrarLogin("Não foi possível verificar seu acesso. Tente novamente.");
+    mostrarLogin("Não foi possível verificar seu acesso. Tente novamente." + (e && e.code ? " (" + e.code + ")" : ""));
     return;
   }
   if (!perfil) {
-    mostrarLogin("Acesso restrito: este usuário ainda não foi autorizado no StockFlow. " +
-      "Peça ao administrador para liberar seu acesso.");
+    const emailTentado = user.email || "sem e-mail";
     await signOut(auth).catch(() => {});
+    mostrarLogin("Acesso restrito: " + emailTentado +
+      " ainda não foi autorizado no StockFlow.");
     return;
   }
   $("#auth-screen").hidden = true;
@@ -97,7 +98,7 @@ async function onAuthChange(user) {
 async function carregarPerfil(user) {
   const ref = doc(db, COL.usuarios, user.uid);
   const snap = await getDoc(ref);
-  if (user.email === ADMIN_EMAIL) {
+  if (String(user.email || "").toLowerCase() === ADMIN_EMAIL) {
     const base = {
       email: user.email, nome: user.displayName || "Patrick", ativo: true,
       admin: true,
