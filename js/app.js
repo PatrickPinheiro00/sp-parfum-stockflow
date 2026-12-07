@@ -630,10 +630,17 @@ async function telaPermissoes(view) {
 /* ---------------- Inicialização ---------------- */
 
 $("#btn-google").addEventListener("click", async () => {
+  const btn = $("#btn-google");
+  if (btn.disabled) return;
+  btn.disabled = true;
   try {
     await signInWithPopup(auth, new GoogleAuthProvider());
   } catch (e) {
-    mostrarLogin("Não foi possível entrar com o Google. Tente novamente.");
+    console.error("Erro no login com Google:", e);
+    mostrarLogin("Não foi possível entrar com o Google. Tente novamente." +
+      (e && e.code ? " (" + e.code + ")" : ""));
+  } finally {
+    btn.disabled = false;
   }
 });
 $("#form-email").addEventListener("submit", async (ev) => {

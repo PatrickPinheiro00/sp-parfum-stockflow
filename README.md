@@ -36,14 +36,13 @@ individuais, dados e sincronização offline.
 - `firestore.rules` — regras combinadas do site + StockFlow.
 - `manifest.webmanifest`, `service-worker.js`, `icons/` — PWA.
 
-## Para publicar (próxima etapa, ainda não feito)
+## Publicação
 
-1. Criar o repositório no GitHub e ativar o GitHub Pages.
-2. No Firebase Authentication, adicionar o domínio do GitHub Pages
-   aos domínios autorizados.
-3. Publicar `firestore.rules` no console do Firestore (regras
-   combinadas — não apagam o acesso do site).
-4. Entrar como administrador e importar os CSVs da base preparada
-   (`stockflow-importacao`, fora do repositório).
-5. Criar contas da equipe no Authentication e os perfis em
-   `stockflow_usuarios/{uid}` com as permissões de cada pessoa.
+- Repositório: `PatrickPinheiro00/sp-parfum-stockflow`.
+- GitHub Pages: https://patrickpinheiro00.github.io/sp-parfum-stockflow/
+- O domínio `patrickpinheiro00.github.io` já estava autorizado no
+  Firebase Authentication.
+- `firestore.rules` combinadas publicadas em 2026-12-07.
+- Dados entram pelo importador local, fora do repositório.
+- Contas da equipe: criar no Authentication e perfis em
+  `stockflow_usuarios/{uid}` com as permissões de cada pessoa.
