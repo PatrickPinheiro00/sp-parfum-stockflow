@@ -7,10 +7,10 @@
 <title>SP Parfum StockFlow</title>
 <meta name="description" content="Sistema de gestão SP Parfum — acesso restrito.">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="icon" href="icons/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>[hidden]{display:none!important}</style>
-<link rel="stylesheet" href="styles.css?v=19">
+<link rel="stylesheet" href="styles.css?v=20">
 <script src="firebase-config.js"></script>
 </head>
 <body>
@@ -18,8 +18,8 @@
 <!-- Tela de login / acesso restrito -->
 <section id="auth-screen" class="auth-screen">
   <div class="auth-card">
-    <div class="brand-mark" aria-hidden="true">SP</div>
-    <h1>SP Parfum</h1>
+    <img class="auth-logo" src="icons/logo.png" alt="SP Parfum — Seu cheiro cria lembranças">
+    <h1 class="sr-only">SP Parfum</h1>
     <p class="auth-sub">StockFlow · Sistema de Gestão</p>
     <p class="auth-note">Acesso restrito a usuários autorizados.</p>
     <div id="auth-message" class="auth-message" role="alert" hidden></div>
@@ -42,7 +42,7 @@
 <div id="app" class="app" hidden>
   <aside class="sidebar">
     <div class="sidebar-brand">
-      <div class="brand-mark small" aria-hidden="true">SP</div>
+      <img class="brand-logo" src="icons/logo-mark.png" alt="" aria-hidden="true">
       <div><strong>SP Parfum</strong><span>StockFlow</span></div>
     </div>
     <nav class="sidebar-nav" id="sidebar-nav"></nav>
@@ -54,7 +54,8 @@
 
   <div class="main-wrap">
     <header class="topbar">
-      <div>
+      <img class="topbar-logo" src="icons/logo-mark.png" alt="" aria-hidden="true">
+      <div class="topbar-title">
         <strong id="view-title">Início</strong>
         <span id="sync-label" class="sync-label"></span>
       </div>
