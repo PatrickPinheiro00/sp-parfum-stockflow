@@ -1,0 +1,115 @@
+/* Regras combinadas: site SP Parfum + StockFlow. Publicar no console
+   do Firebase substitui as regras atuais — confira antes de publicar. */
+/* SP Parfum — regras do Firestore (cole no console do Firebase).
+   Como aplicar: Firebase console > Firestore Database > Regras >
+   cole este conteúdo e clique em Publicar.
+   - Cada pessoa só lê e escreve o próprio documento em "users/{uid}"
+     e só cria e lê os próprios pedidos em "users/{uid}/orders".
+   - O administrador (patrick.pinheiro00@gmail.com, conferido pelo
+     e-mail do token de autenticação) lê todos os usuários e pedidos,
+     atualiza o andamento dos pedidos e escreve o catálogo (products)
+     e o meta — é assim que o painel do administrador funciona.
+   - O catálogo (products) e o meta são públicos para leitura: é o
+     que a vitrine do site lê.
+   - stats (contador de visitas do dia) pode ser criado/atualizado
+     por qualquer visitante e lido só pelo administrador.
+   Nenhum outro acesso é permitido. */
+rules_version = '2';
+service cloud.firestore {
+  function isAdmin() {
+    return request.auth != null && request.auth.token.email == "patrick.pinheiro00@gmail.com";
+  }
+  function isOwner(userId) {
+    return request.auth != null && request.auth.uid == userId;
+  }
+
+  /* ---- StockFlow (sistema de gestão, acesso restrito) ----
+     Permissões individuais em stockflow_usuarios/{uid}:
+     { email, nome, ativo, admin, permissoes: { dashboard, clientes,
+       vendas, compras, financeiro, estoque, importar, admin } }.
+     O administrador (e-mail acima) tem acesso total. */
+  function stockflowPerfil() {
+    return get(/databases/$(database)/documents/stockflow_usuarios/$(request.auth.uid)).data;
+  }
+  function stockflowPode(permissao) {
+    return request.auth != null && (
+      isAdmin() ||
+      (exists(/databases/$(database)/documents/stockflow_usuarios/$(request.auth.uid)) &&
+       stockflowPerfil().ativo != false &&
+       stockflowPerfil().permissoes[permissao] == true)
+    );
+  }
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId);
+    }
+    match /users/{userId}/orders/{orderId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId);
+      allow update: if isAdmin();
+    }
+    /* Cópia global dos pedidos (orders/{id}, mesmo id do pedido na
+       conta do cliente, com o campo uid): é ela que o painel do
+       administrador lê — uma consulta comum, sem grupo de coleção.
+       Só o administrador lê a lista; cada cliente só lê a própria
+       cópia; criar exige que o campo uid seja o próprio usuário. */
+    match /orders/{orderId} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == resource.data.uid);
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.uid;
+      allow update: if isAdmin();
+    }
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /meta/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /stats/{statId} {
+      allow read: if isAdmin();
+      allow create, update: if true;
+    }
+
+    /* StockFlow: perfis e permissões — cada um lê o próprio perfil;
+       só o administrador lista, cria para a equipe e altera permissões.
+       O administrador pode criar o próprio perfil no primeiro acesso. */
+    match /stockflow_usuarios/{userId} {
+      allow read: if isAdmin() || isOwner(userId);
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+    match /stockflow_clientes/{docId} {
+      allow read: if stockflowPode("clientes") || stockflowPode("dashboard");
+      allow write: if stockflowPode("clientes") || stockflowPode("importar");
+    }
+    match /stockflow_vendas/{docId} {
+      allow read: if stockflowPode("vendas") || stockflowPode("dashboard") || stockflowPode("financeiro");
+      allow write: if stockflowPode("vendas") || stockflowPode("importar");
+    }
+    /* Compras históricas importadas: somente registro, sem abastecer
+       insumos — a regra não cria movimentação de estoque nenhuma. */
+    match /stockflow_compras/{docId} {
+      allow read: if stockflowPode("compras") || stockflowPode("dashboard") || stockflowPode("financeiro");
+      allow write: if stockflowPode("compras") || stockflowPode("importar");
+    }
+    match /stockflow_compras_itens/{docId} {
+      allow read: if stockflowPode("compras");
+      allow write: if stockflowPode("compras") || stockflowPode("importar");
+    }
+    match /stockflow_estoque_acabado/{docId} {
+      allow read: if stockflowPode("estoque") || stockflowPode("dashboard");
+      allow write: if stockflowPode("estoque") || stockflowPode("importar");
+    }
+    match /stockflow_auditoria/{docId} {
+      allow read: if isAdmin();
+      allow create: if stockflowPode("importar") || stockflowPode("vendas") || stockflowPode("compras");
+      allow update, delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
