@@ -235,19 +235,24 @@ function telaDashboard(view) {
         k.taxaRecompra !== null ? "recompra " + Math.round(k.taxaRecompra * 100) + "% de " + k.totalClientes + " clientes" : "")}
       ${kpiCard("Descontos em compras " + k.ano, brl(k.descontosCompras),
         k.numeroCompras + " compra(s) · fretes " + brl(k.fretesCompras))}
-      ${kpiCard("Lucro bruto / líquido", null, "depende de custo por lote e despesas", true)}
+      ${kpiCard("Lucro bruto / líquido", null, "despesas e perdas zeradas; falta custo por lote", true)}
       ${dados.estoqueAcabado.length
         ? kpiCard("Estoque acabado", dados.estoqueAcabado.reduce((s, i) => s + (i.quantidade || 0), 0) + " un",
             brl(dados.estoqueAcabado.reduce((s, i) => s + (i.valorCustoTotal || 0), 0)) + " a custo")
         : kpiCard("Estoque acabado", null, "importe estoque-acabado.csv", true)}
-      ${kpiCard("Valor em insumos", null, "compras históricas não abasteceram insumos", true)}
+      ${kpiCard("Valor em insumos", brl(0), "nenhum insumo em estoque")}
       ${kpiCard("Giro de estoque (semestre)", null, "depende do custo dos itens vendidos", true)}
       ${dados.estoqueAcabado.length
         ? kpiCard("Abaixo do mínimo (5)", String(dados.estoqueAcabado.filter((i) => (i.quantidade || 0) < 5).length), "produtos acabados")
         : kpiCard("Abaixo do mínimo", null, "depende do estoque acabado", true)}
-      ${kpiCard("Perdas " + k.ano, null, "módulo de perdas ainda não alimentado", true)}
-      ${kpiCard("Recebido por forma", null, "Pix/dinheiro/prazo entram nas novas vendas", true)}
+      ${kpiCard("Perdas " + k.ano, brl(0), "sem perdas no período")}
+      ${kpiCard("Recebido por forma", brl(k.recebidoPorForma.pix + k.recebidoPorForma.dinheiro + k.recebidoPorForma.prazo), "Pix " + brl(k.recebidoPorForma.pix) + " · dinheiro " + brl(k.recebidoPorForma.dinheiro) + " · prazo " + brl(k.recebidoPorForma.prazo) + " · sem forma " + brl(k.recebidoPorForma.naoInformado))}
     </div>
+
+    <section class="section"><h2>Vendas por tipo e canal · ${k.ano}</h2>
+      <div class="card"><p>Ativa ${k.vendasPorTipo.ativa} · Receptiva ${k.vendasPorTipo.receptiva} · Recompra ${k.vendasPorTipo.recompra}</p>
+      <p>${Object.entries(k.vendasPorCanal).map(([c,n]) => esc(c) + " " + n).join(" · ")}</p></div>
+    </section>
 
     <section class="section"><h2>Faturamento mês a mês · ${k.ano}</h2>
       <div class="card"><div class="bars">

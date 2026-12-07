@@ -48,6 +48,19 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) 
   const comRecompra = clientes.filter((c) => num(c.quantidadeVendas) > 1).length;
   const taxaRecompra = clientes.length ? comRecompra / clientes.length : null;
 
+  const recebidoPorForma = { pix: 0, dinheiro: 0, prazo: 0, naoInformado: 0 };
+  const vendasPorTipo = { ativa: 0, receptiva: 0, recompra: 0 };
+  const vendasPorCanal = {};
+  for (const v of vAno) {
+    const forma = (v.formaPagamento || "").toLowerCase();
+    if (forma in recebidoPorForma) recebidoPorForma[forma] += num(v.entradaCaixa);
+    else recebidoPorForma.naoInformado += num(v.entradaCaixa);
+    const tipo = (v.tipoVenda || "ativa").toLowerCase();
+    vendasPorTipo[tipo in vendasPorTipo ? tipo : "ativa"]++;
+    const canal = v.canalVenda && v.canalVenda !== "Venda Ativa" ? v.canalVenda : "Sem canal informado";
+    vendasPorCanal[canal] = (vendasPorCanal[canal] || 0) + 1;
+  }
+
   return {
     ano: year,
     faturamento,
@@ -69,7 +82,7 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [] }, year) 
     // KPIs fechados que dependem de módulos ainda não alimentados:
     lucroBruto: null, lucroLiquido: null, margemLiquida: null,
     estoqueAcabadoUnidades: null, estoqueAcabadoValor: null,
-    valorInsumos: null, giroSemestre: null, abaixoMinimo: null,
-    perdasAno: null, vendasPorCanalTipo: null, recebidoPorForma: null,
+    valorInsumos: 0, giroSemestre: null, abaixoMinimo: null,
+    despesasAno: 0, perdasAno: 0, vendasPorTipo, vendasPorCanal, recebidoPorForma,
   };
 }
