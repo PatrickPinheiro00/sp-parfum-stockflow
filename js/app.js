@@ -16,6 +16,7 @@ import {
 import { parseCSV, toNumber, slug } from "./csv.js";
 import { computeKPIs, availableYears } from "./kpi.js";
 import { NOMES_SITE } from "./nomes-site.js?v=5";
+import { PERFUMES_SP } from "./perfumes-sp.js";
 import {
   registrarCompraOperacional, registrarProducao, registrarEnvasamento,
   registrarEntradaManualAcabado,
@@ -567,10 +568,11 @@ function telaEstoque(view) {
   const movimentacoes = [...dados.movimentacoes]
     .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 50);
 
-  const formProducao = pode("estoque") ? `
+  const datalistPerfumes = `<datalist id="perfumes-sp">${PERFUMES_SP.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
+  const formProducao = pode("estoque") ? datalistPerfumes + `
     <section class="section"><h2>Produção → lote âmbar</h2>
     <form id="form-producao" class="card form-grid">
-      <label>Produto<input id="np-produto" required></label>
+      <label>Produto (registrado ou novo)<input id="np-produto" list="perfumes-sp" placeholder="Escolha ou digite um novo" required></label>
       <label>Tipo<select id="np-tipo">${TIPOS_PRODUTO.map((t) =>
         `<option value="${t}">${t}</option>`).join("")}</select></label>
       ${campoData("np-data", "Data da produção")}
@@ -601,7 +603,7 @@ function telaEstoque(view) {
       <button class="btn btn-gold" type="submit">Envasar (custo real do lote)</button>
     </form></section>    <section class="section"><h2>Lançar no estoque acabado (sem produção)</h2>
     <form id="form-manual-acabado" class="card form-grid">
-      <label>Produto<input id="nm-produto" required></label>
+      <label>Produto (registrado ou novo)<input id="nm-produto" list="perfumes-sp" placeholder="Escolha ou digite um novo" required></label>
       <label>Tipo<select id="nm-tipo">${TIPOS_PRODUTO.map((t) =>
         `<option value="${t}">${t}</option>`).join("")}</select></label>
       <label>Frasco<input id="nm-frasco" placeholder="50ml" required></label>
