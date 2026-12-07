@@ -487,12 +487,12 @@ export function historicoCliente(vendas = [], cliente = {}) {
     .sort((a, b) => (b.data || "").localeCompare(a.data || ""));
 }
 
-// Média de recompra do cliente; sem recompra registrada, 45 dias.
+// Média de recompra do cliente; sem recompra, só conta os dias desde a compra.
 export function lembreteRecompra(vendas = [], cliente = {}, hoje) {
   const historico = historicoCliente(vendas, cliente);
   const datas = [...new Set(historico.map((v) => v.data).filter(Boolean))].sort();
   if (!datas.length) return null;
-  let mediaDias = 45, base = "padrao_45_dias";
+  let mediaDias = null, base = "sem_recompra";
   if (datas.length > 1) {
     const intervalos = [];
     for (let i = 1; i < datas.length; i++) {
@@ -504,9 +504,9 @@ export function lembreteRecompra(vendas = [], cliente = {}, hoje) {
     base = "media_do_cliente";
   }
   const ultimaCompra = datas[datas.length - 1];
-  const proximaRecompra = somarDias(ultimaCompra, mediaDias);
+  const proximaRecompra = mediaDias === null ? null : somarDias(ultimaCompra, mediaDias);
   const hojeIso = hoje || new Date().toISOString().slice(0, 10);
-  const diasRestantes = Math.round(
+  const diasRestantes = proximaRecompra === null ? null : Math.round(
     (new Date(proximaRecompra + "T12:00:00Z") - new Date(hojeIso + "T12:00:00Z")) / 86400000);
   const diasDesdeUltimaCompra = Math.max(0, Math.round(
     (new Date(hojeIso + "T12:00:00Z") - new Date(ultimaCompra + "T12:00:00Z")) / 86400000));
@@ -534,7 +534,8 @@ export function lembreteRecompra(vendas = [], cliente = {}, hoje) {
     datasCompra: datas, ultimaCompra, diasDesdeUltimaCompra, top3,
     mediaDias, base,
     proximaRecompra, diasRestantes,
-    status: diasRestantes < 0 ? "vencido" : diasRestantes === 0 ? "hoje" : "futuro",
+    status: diasRestantes === null ? "sem_recompra"
+      : diasRestantes < 0 ? "vencido" : diasRestantes === 0 ? "hoje" : "futuro",
     totalComprado: arredondarDinheiro(
       historico.reduce((s, v) => s + (v.precoVenda || 0), 0)),
     saldoAberto: arredondarDinheiro(

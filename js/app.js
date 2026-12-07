@@ -28,7 +28,7 @@ import {
   acertarRevendedor, registrarDespesaPerda, historicoCliente,
   lembreteRecompra, registrarContatoCRM, gerarCSV, backupJSON,
   CATEGORIAS_DESPESA, CATEGORIAS_PERDA, TIPOS_CONTATO_CRM,
-} from "./gestao.js?v=2";
+} from "./gestao.js?v=3";
 
 const ADMIN_EMAILS = ["patrick.pinheiro00@gmail.com", "negahskf@gmail.com"];
 const COL = {
@@ -521,8 +521,8 @@ function telaClientes(view) {
   const lembretes = dados.clientes
     .map((c) => lembreteRecompra(dados.vendas, c, hojeISO()))
     .filter(Boolean)
-    .sort((a, b) => a.diasRestantes - b.diasRestantes);
-  const devidos = lembretes.filter((l) => l.diasRestantes <= 0);
+    .sort((a, b) => (a.diasRestantes ?? 99999) - (b.diasRestantes ?? 99999));
+  const devidos = lembretes.filter((l) => l.diasRestantes !== null && l.diasRestantes <= 0);
   const contatos = [...dados.crm]
     .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 30);
   view.innerHTML = `
@@ -533,7 +533,7 @@ function telaClientes(view) {
           <span class="badge warn">${l.status === "hoje" ? "recomprar hoje" : "vencido há " + Math.abs(l.diasRestantes) + " dia(s)"}</span></span>
         <span class="row-value">${brl(l.totalComprado)}</span></div>
         <div class="row-sub">última compra há ${l.diasDesdeUltimaCompra} dia(s) (${dataBR(l.ultimaCompra)}) ·
-          média de recompra ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "sem recompra, padrão 45"}) ·
+          média de recompra ${l.mediaDias} dia(s) (do cliente) ·
           ${textoDiasRecompra(l)} (${dataBR(l.proximaRecompra)})
           ${l.saldoAberto > 0.005 ? "· saldo " + brl(l.saldoAberto) : ""}
           ${l.top3.length ? `<br>Top 3: ${l.top3.map((t, i) =>
@@ -577,7 +577,9 @@ function telaClientes(view) {
           const l = lembreteRecompra(dados.vendas, c, hojeISO());
           if (!l) return `${c.quantidadeVendas || 0} compra(s)`;
           return `${l.compras} compra(s) · última compra há ${l.diasDesdeUltimaCompra} dia(s) (${dataBR(l.ultimaCompra)})` +
-            `<br>Média de recompra: ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "sem recompra, padrão 45"}) · ${textoDiasRecompra(l)} (${dataBR(l.proximaRecompra)})` +
+            (l.mediaDias === null
+              ? `<br>Sem recompra ainda · ${l.diasDesdeUltimaCompra} dia(s) e contando`
+              : `<br>Média de recompra: ${l.mediaDias} dia(s) (do cliente) · ${textoDiasRecompra(l)} (${dataBR(l.proximaRecompra)})`) +
             (c.vendasPendentes ? ` · ${c.vendasPendentes} pendente(s)` : "") +
             (l.top3.length ? `<br>Top 3: ${l.top3.map((t, i) =>
               `${i + 1}. ${esc(t.produto)} (${t.quantidade}x)`).join(" · ")}` : "");

@@ -100,7 +100,7 @@ test("despesa e perda refletem nos KPIs; perda baixa estoque pelo custo", () => 
     /Categoria/);
 });
 
-test("CRM: média de recompra, padrão 45 dias e pós-venda", () => {
+test("CRM: média de recompra, sem recompra só conta dias e pós-venda", () => {
   const vendas = [
     { cliente: "Ana", data: "2026-01-01", precoVenda: 50, saldo: 0 },
     { cliente: "Ana", data: "2026-01-31", precoVenda: 50, saldo: 0 },
@@ -114,8 +114,10 @@ test("CRM: média de recompra, padrão 45 dias e pós-venda", () => {
   assert.equal(ana.status, "futuro");
   assert.equal(ana.diasDesdeUltimaCompra, 18);
   const bia = lembreteRecompra(vendas, { nome: "Bia" }, "2026-05-01");
-  assert.equal(bia.mediaDias, 45);
-  assert.equal(bia.status, "vencido");
+  assert.equal(bia.mediaDias, null);
+  assert.equal(bia.diasDesdeUltimaCompra, 61);
+  assert.equal(bia.proximaRecompra, null);
+  assert.equal(bia.status, "sem_recompra");
   const r = registrarContatoCRM(base(), { cliente: "Ana", tipo: "pos-venda",
     data: "2026-03-05", observacao: "Gostou", proximoContato: "2026-04-01" });
   assert.equal(r.estado.crm.length, 1);
