@@ -511,6 +511,12 @@ function telaVendas(view) {
 
 /* ---------------- Clientes ---------------- */
 
+function textoDiasRecompra(l) {
+  if (l.diasRestantes > 0) return "recompra em " + l.diasRestantes + " dia(s)";
+  if (l.diasRestantes === 0) return "recompra hoje";
+  return "recompra vencida há " + Math.abs(l.diasRestantes) + " dia(s)";
+}
+
 function telaClientes(view) {
   const lembretes = dados.clientes
     .map((c) => lembreteRecompra(dados.vendas, c, hojeISO()))
@@ -527,8 +533,8 @@ function telaClientes(view) {
           <span class="badge warn">${l.status === "hoje" ? "recomprar hoje" : "vencido há " + Math.abs(l.diasRestantes) + " dia(s)"}</span></span>
         <span class="row-value">${brl(l.totalComprado)}</span></div>
         <div class="row-sub">última compra há ${l.diasDesdeUltimaCompra} dia(s) (${dataBR(l.ultimaCompra)}) ·
-          média de recompra ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "padrão 45"}) ·
-          prevista ${dataBR(l.proximaRecompra)}
+          média de recompra ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "sem recompra, padrão 45"}) ·
+          ${textoDiasRecompra(l)} (${dataBR(l.proximaRecompra)})
           ${l.saldoAberto > 0.005 ? "· saldo " + brl(l.saldoAberto) : ""}
           ${l.top3.length ? `<br>Top 3: ${l.top3.map((t, i) =>
             `${i + 1}. ${esc(t.produto)} (${t.quantidade}x)`).join(" · ")}` : ""}</div>
@@ -571,7 +577,7 @@ function telaClientes(view) {
           const l = lembreteRecompra(dados.vendas, c, hojeISO());
           if (!l) return `${c.quantidadeVendas || 0} compra(s)`;
           return `${l.compras} compra(s) · última compra há ${l.diasDesdeUltimaCompra} dia(s) (${dataBR(l.ultimaCompra)})` +
-            `<br>Média de recompra: ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "padrão 45"}) · prevista ${dataBR(l.proximaRecompra)}` +
+            `<br>Média de recompra: ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "sem recompra, padrão 45"}) · ${textoDiasRecompra(l)} (${dataBR(l.proximaRecompra)})` +
             (c.vendasPendentes ? ` · ${c.vendasPendentes} pendente(s)` : "") +
             (l.top3.length ? `<br>Top 3: ${l.top3.map((t, i) =>
               `${i + 1}. ${esc(t.produto)} (${t.quantidade}x)`).join(" · ")}` : "");
