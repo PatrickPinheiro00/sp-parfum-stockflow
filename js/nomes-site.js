@@ -185,5 +185,9 @@ export const NOMES_SITE = {
  "The Goldem Secret": "The Golden Secret",
  "Tommy Boy": "Tommy",
  "UDER": "Uden",
- "Uder xerjoff": "Uden"
+ "Uder xerjoff": "Uden",
+ "CLUB THE NUIT": "Club de Nuit Intense Man",
+ "Clube the nuit": "Club de Nuit Intense Man",
+ "Clube de nuit": "Club de Nuit Intense Man",
+ "ANIMALE TIGRESA": "Animale"
 };
