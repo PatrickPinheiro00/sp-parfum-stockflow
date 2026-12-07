@@ -28,7 +28,7 @@ import {
   acertarRevendedor, registrarDespesaPerda, historicoCliente,
   lembreteRecompra, registrarContatoCRM, gerarCSV, backupJSON,
   CATEGORIAS_DESPESA, CATEGORIAS_PERDA, TIPOS_CONTATO_CRM,
-} from "./gestao.js?v=1";
+} from "./gestao.js?v=2";
 
 const ADMIN_EMAILS = ["patrick.pinheiro00@gmail.com", "negahskf@gmail.com"];
 const COL = {
@@ -526,10 +526,12 @@ function telaClientes(view) {
         <div class="row-main"><span class="row-title">${esc(l.cliente)}
           <span class="badge warn">${l.status === "hoje" ? "recomprar hoje" : "vencido há " + Math.abs(l.diasRestantes) + " dia(s)"}</span></span>
         <span class="row-value">${brl(l.totalComprado)}</span></div>
-        <div class="row-sub">última compra ${dataBR(l.ultimaCompra)} ·
-          média ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "padrão"}) ·
+        <div class="row-sub">última compra há ${l.diasDesdeUltimaCompra} dia(s) (${dataBR(l.ultimaCompra)}) ·
+          média de recompra ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "padrão 45"}) ·
           prevista ${dataBR(l.proximaRecompra)}
-          ${l.saldoAberto > 0.005 ? "· saldo " + brl(l.saldoAberto) : ""}</div>
+          ${l.saldoAberto > 0.005 ? "· saldo " + brl(l.saldoAberto) : ""}
+          ${l.top3.length ? `<br>Top 3: ${l.top3.map((t, i) =>
+            `${i + 1}. ${esc(t.produto)} (${t.quantidade}x)`).join(" · ")}` : ""}</div>
       </article>`).join("") || semDados("Nenhuma recompra vencida.")}</div></section>
     <section class="section"><h2>Registrar pós-venda / contato</h2>
     <form id="form-crm" class="card form-grid">
@@ -565,13 +567,15 @@ function telaClientes(view) {
         <div class="row-main"><span class="row-title">${esc(c.nome)}
           ${c.saldoAberto > 0.005 ? `<span class="badge warn">saldo ${brl(c.saldoAberto)}</span>` : ""}</span>
         <span class="row-value">${brl(c.totalComprado)}</span></div>
-        <div class="row-sub">${c.quantidadeVendas || 0} compra(s) · última ${dataBR(c.ultimaCompra)}
-          ${c.vendasPendentes ? "· " + c.vendasPendentes + " pendente(s)" : ""}
-          ${(() => { const l = lembreteRecompra(dados.vendas, c, hojeISO());
-            return l ? "· recompra prevista " + dataBR(l.proximaRecompra) +
-              " (média " + l.mediaDias + "d)" : ""; })()}
-          ${historicoCliente(dados.vendas, c).slice(0, 3).map((v) =>
-            `<br>${dataBR(v.data)} · ${esc(v.essenciaProduto)} · ${brl(v.precoVenda)}`).join("")}
+        <div class="row-sub">${(() => {
+          const l = lembreteRecompra(dados.vendas, c, hojeISO());
+          if (!l) return `${c.quantidadeVendas || 0} compra(s)`;
+          return `${l.compras} compra(s) · última compra há ${l.diasDesdeUltimaCompra} dia(s) (${dataBR(l.ultimaCompra)})` +
+            `<br>Média de recompra: ${l.mediaDias} dia(s) (${l.base === "media_do_cliente" ? "do cliente" : "padrão 45"}) · prevista ${dataBR(l.proximaRecompra)}` +
+            (c.vendasPendentes ? ` · ${c.vendasPendentes} pendente(s)` : "") +
+            (l.top3.length ? `<br>Top 3: ${l.top3.map((t, i) =>
+              `${i + 1}. ${esc(t.produto)} (${t.quantidade}x)`).join(" · ")}` : "");
+        })()}
         </div>
       </article>`).join("") || semDados("Nenhum cliente encontrado.");
   };

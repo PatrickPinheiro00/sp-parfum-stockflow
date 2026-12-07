@@ -112,6 +112,7 @@ test("CRM: média de recompra, padrão 45 dias e pós-venda", () => {
   assert.equal(ana.mediaDias, 30);
   assert.equal(ana.proximaRecompra, "2026-04-01");
   assert.equal(ana.status, "futuro");
+  assert.equal(ana.diasDesdeUltimaCompra, 18);
   const bia = lembreteRecompra(vendas, { nome: "Bia" }, "2026-05-01");
   assert.equal(bia.mediaDias, 45);
   assert.equal(bia.status, "vencido");
@@ -119,6 +120,22 @@ test("CRM: média de recompra, padrão 45 dias e pós-venda", () => {
     data: "2026-03-05", observacao: "Gostou", proximoContato: "2026-04-01" });
   assert.equal(r.estado.crm.length, 1);
   assert.ok(r.documentos.some((d) => d.colecao === "stockflow_crm"));
+});
+
+test("CRM: top 3 do cliente e dias da última compra", () => {
+  const vendas = [
+    { cliente: "Ana", data: "2026-01-01", essenciaProduto: "Asad", quantidade: 2, precoVenda: 100 },
+    { cliente: "Ana", data: "2026-01-20", essenciaProduto: "ASAD", precoVenda: 50 },
+    { cliente: "Ana", data: "2026-02-10", essenciaProduto: "Yara", precoVenda: 50 },
+    { cliente: "Ana", data: "2026-02-10", essenciaProduto: "Yara", precoVenda: 50 },
+    { cliente: "Ana", data: "2026-03-01", essenciaProduto: "Khamrah", precoVenda: 95 },
+    { cliente: "Ana", data: "2026-03-01", essenciaProduto: "Sabah Al Ward", precoVenda: 50 },
+    { cliente: "Ana", data: "2026-03-05", essenciaProduto: "Cancelado", precoVenda: 50, status: "cancelada" },
+  ];
+  const r = lembreteRecompra(vendas, { nome: "Ana" }, "2026-03-11");
+  assert.equal(r.diasDesdeUltimaCompra, 10);
+  assert.deepEqual(r.top3.map((t) => [t.produto, t.quantidade]),
+    [["Asad", 3], ["Yara", 2], ["Khamrah", 1]]);
 });
 
 test("exportação CSV com escape e backup JSON", () => {

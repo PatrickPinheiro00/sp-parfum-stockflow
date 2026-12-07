@@ -508,9 +508,31 @@ export function lembreteRecompra(vendas = [], cliente = {}, hoje) {
   const hojeIso = hoje || new Date().toISOString().slice(0, 10);
   const diasRestantes = Math.round(
     (new Date(proximaRecompra + "T12:00:00Z") - new Date(hojeIso + "T12:00:00Z")) / 86400000);
+  const diasDesdeUltimaCompra = Math.max(0, Math.round(
+    (new Date(hojeIso + "T12:00:00Z") - new Date(ultimaCompra + "T12:00:00Z")) / 86400000));
+  // Top 3 produtos do cliente, recalculado das vendas a cada leitura.
+  const porProduto = new Map();
+  for (const v of historico) {
+    const produto = String(v.essenciaProduto || v.produto || "").trim();
+    if (!produto) continue;
+    const chave = normalizarTexto(produto);
+    const atual = porProduto.get(chave) ||
+      { produto, quantidade: 0, compras: 0, total: 0 };
+    if (atual.produto === atual.produto.toUpperCase() &&
+        produto !== produto.toUpperCase()) atual.produto = produto;
+    atual.quantidade += Number(v.quantidade) > 0 ? Number(v.quantidade) : 1;
+    atual.compras += 1;
+    atual.total = arredondarDinheiro(atual.total + (v.precoVenda || 0));
+    porProduto.set(chave, atual);
+  }
+  const top3 = [...porProduto.values()]
+    .sort((a, b) => b.quantidade - a.quantidade || b.total - a.total ||
+      a.produto.localeCompare(b.produto))
+    .slice(0, 3);
   return {
     cliente: cliente.nome || cliente, compras: historico.length,
-    datasCompra: datas, ultimaCompra, mediaDias, base,
+    datasCompra: datas, ultimaCompra, diasDesdeUltimaCompra, top3,
+    mediaDias, base,
     proximaRecompra, diasRestantes,
     status: diasRestantes < 0 ? "vencido" : diasRestantes === 0 ? "hoje" : "futuro",
     totalComprado: arredondarDinheiro(
