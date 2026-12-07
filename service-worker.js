@@ -1,6 +1,6 @@
 // Service worker do StockFlow: guarda só a casca do app (HTML/CSS/JS).
 // Dados ficam no Firestore com persistência offline própria.
-const CACHE = "stockflow-v1";
+const CACHE = "stockflow-v2";
 const SHELL = [
   ".", "index.html", "styles.css", "manifest.webmanifest",
   "firebase-config.js", "js/app.js", "js/csv.js", "js/kpi.js",
@@ -32,7 +32,7 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       }).catch(() => cached);
-      return cached || network;
+      return network;
     })
   );
 });
