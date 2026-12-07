@@ -337,9 +337,10 @@ function telaDashboard(view) {
       ${kpiCard("Descontos em compras " + k.ano, brl(k.descontosCompras),
         k.numeroCompras + " compra(s) · fretes " + brl(k.fretesCompras))}
       ${k.lucroBruto === null
-        ? kpiCard("Lucro bruto / líquido", null, "despesas e perdas zeradas; falta venda com custo de lote", true)
+        ? kpiCard("Lucro bruto / líquido", null, "sem custo real nem estoque para estimar", true)
         : kpiCard("Lucro bruto / líquido", brl(k.lucroBruto) + " / " + brl(k.lucroLiquido),
-            k.vendasComCusto + " venda(s) com custo" +
+            k.vendasComCusto + " venda(s)" +
+            (k.vendasCustoEstimado ? " · " + k.vendasCustoEstimado + " com custo estimado pelo estoque atual" : "") +
             (k.margemLiquida !== null ? " · margem " + Math.round(k.margemLiquida * 100) + "%" : ""))}
       ${dados.estoqueAcabado.length
         ? kpiCard("Estoque acabado", dados.estoqueAcabado.reduce((s, i) => s + (i.quantidade || 0), 0) + " un",
@@ -347,7 +348,10 @@ function telaDashboard(view) {
         : kpiCard("Estoque acabado", null, "importe estoque-acabado.csv", true)}
       ${kpiCard("Valor em insumos", brl(k.valorInsumos),
         dados.insumos.length ? dados.insumos.length + " insumo(s) cadastrado(s)" : "nenhum insumo em estoque")}
-      ${kpiCard("Giro de estoque (semestre)", null, "depende do custo dos itens vendidos", true)}
+      ${k.giroSemestre === null
+        ? kpiCard("Giro de estoque (semestre)", null, "estoque acabado zerado", true)
+        : kpiCard("Giro de estoque (semestre)", k.giroSemestre.toFixed(2).replace(".", ",") + "x",
+            "custo vendido no semestre " + brl(k.custoSemestre) + " ÷ estoque " + brl(k.estoqueAcabadoValor))}
       ${dados.estoqueAcabado.length
         ? kpiCard("Abaixo do mínimo (5)", String(dados.estoqueAcabado.filter((i) => (i.quantidade || 0) < 5).length), "produtos acabados")
         : kpiCard("Abaixo do mínimo", null, "depende do estoque acabado", true)}
@@ -871,9 +875,10 @@ function telaFinanceiro(view) {
       ${kpiCard("Contas a pagar (cartão)", brl(aPagar), "compras operacionais em aberto")}
       ${kpiCard("Contas a receber (prazo)", brl(aReceberFluxo), "cobrança preparada para enviar")}
       ${k.lucroBruto === null
-        ? kpiCard("Lucro bruto / líquido", null, "falta venda com custo de lote", true)
+        ? kpiCard("Lucro bruto / líquido", null, "sem custo real nem estoque para estimar", true)
         : kpiCard("Lucro bruto / líquido", brl(k.lucroBruto) + " / " + brl(k.lucroLiquido),
-            "despesas " + brl(k.despesasAno) + " · perdas " + brl(k.perdasAno))}
+            "despesas " + brl(k.despesasAno) + " · perdas " + brl(k.perdasAno) +
+            (k.vendasCustoEstimado ? " · " + k.vendasCustoEstimado + " venda(s) com custo estimado" : ""))}
     </div>
     <section class="section"><h2>Lançamentos do fluxo</h2>
       <div class="list">${lancamentos.slice(0, 100).map((f) => `
@@ -1103,7 +1108,7 @@ function telaExportar(view) {
       ${linha("A receber (revendedores)", brl(k.aReceberRevendedores || 0))}
       ${linha("Despesas", brl(k.despesasAno))}
       ${linha("Perdas", brl(k.perdasAno))}
-      ${linha("Lucro bruto (vendas com custo)", k.lucroBruto === null ? "aguardando dados" : brl(k.lucroBruto))}
+      ${linha("Lucro bruto", k.lucroBruto === null ? "aguardando dados" : brl(k.lucroBruto))}
       ${linha("Lucro líquido", k.lucroLiquido === null ? "aguardando dados" : brl(k.lucroLiquido))}
       ${linha("Estoque acabado", dados.estoqueAcabado.reduce((s, i) => s + (i.quantidade || 0), 0) + " un")}
       ${linha("Valor em insumos", brl(k.valorInsumos))}

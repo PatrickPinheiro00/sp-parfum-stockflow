@@ -16,8 +16,13 @@ export function availableYears(vendas, compras) {
 const cancelada = (v) => v.status === "cancelada" ||
   String(v.situacaoVenda || "").toLowerCase() === "cancelada";
 
+const norm = (v) => String(v || "").toLowerCase().normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+const normFrasco = (v) => norm(v).replace(/\s/g, "");
+
 export function computeKPIs({ vendas = [], compras = [], clientes = [],
-  insumos = [], financeiro = [], revendedores = [] }, year) {
+  insumos = [], financeiro = [], revendedores = [], estoqueAcabado = [] },
+  year, hoje = new Date()) {
   // Canceladas ficam no histórico, mas fora de todos os KPIs.
   const vAno = vendas.filter((v) => yearOf(v.data) === year && !cancelada(v));
   const cAno = compras.filter((c) => yearOf(c.data) === year);
@@ -66,12 +71,57 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
     vendasPorCanal[canal] = (vendasPorCanal[canal] || 0) + 1;
   }
 
-  // Lucro só das vendas com custo registrado (operacionais); o
-  // histórico importado não tem custo por item e não entra na conta.
-  const comCusto = vAno.filter((v) => typeof v.custoItens === "number");
-  const faturamentoComCusto = comCusto.reduce((s, v) => s + num(v.precoVenda), 0);
-  const custoItensVendidos = comCusto.reduce((s, v) => s + num(v.custoItens), 0);
-  const lucroBruto = comCusto.length ? faturamentoComCusto - custoItensVendidos : null;
+  // Lucro automático sobre todas as vendas do ano: custo real quando
+  // a venda tem custoItens; histórico sem custo é estimado pelo custo
+  // unitário atual do estoque acabado (produto+frasco, depois produto,
+  // depois média do frasco). Sem nenhuma base, a venda fica fora e é
+  // contada em vendasSemCusto — nada além disso é inventado.
+  const custoPorProdutoFrasco = new Map(), custoPorProduto = new Map(),
+    somaFrasco = new Map();
+  for (const i of estoqueAcabado) {
+    if (typeof i.custoUnitario !== "number" || i.custoUnitario <= 0) continue;
+    const prod = norm(i.produto), frasco = normFrasco(i.frasco);
+    if (prod && !custoPorProdutoFrasco.has(prod + "|" + frasco))
+      custoPorProdutoFrasco.set(prod + "|" + frasco, i.custoUnitario);
+    if (prod && !custoPorProduto.has(prod)) custoPorProduto.set(prod, i.custoUnitario);
+    if (frasco) {
+      const a = somaFrasco.get(frasco) || { soma: 0, n: 0 };
+      a.soma += i.custoUnitario; a.n++; somaFrasco.set(frasco, a);
+    }
+  }
+  const custoDaVenda = (v) => {
+    if (typeof v.custoItens === "number") return { custo: v.custoItens, estimado: false };
+    const prod = norm(v.essenciaProduto), frasco = normFrasco(v.tamanho || v.frasco);
+    const qtd = num(v.quantidade) || 1;
+    const unit = custoPorProdutoFrasco.get(prod + "|" + frasco) ??
+      custoPorProduto.get(prod) ??
+      (somaFrasco.has(frasco) ? somaFrasco.get(frasco).soma / somaFrasco.get(frasco).n : null);
+    return unit === null ? null : { custo: unit * qtd, estimado: true };
+  };
+  let faturamentoComCusto = 0, custoItensVendidos = 0,
+    vendasComCusto = 0, vendasCustoEstimado = 0, vendasSemCusto = 0;
+  for (const v of vAno) {
+    const c = custoDaVenda(v);
+    if (!c) { vendasSemCusto++; continue; }
+    faturamentoComCusto += num(v.precoVenda);
+    custoItensVendidos += c.custo; vendasComCusto++;
+    if (c.estimado) vendasCustoEstimado++;
+  }
+  const lucroBruto = vendasComCusto ? faturamentoComCusto - custoItensVendidos : null;
+  // Giro do semestre atual: custo dos itens vendidos no semestre
+  // dividido pelo valor atual do estoque acabado a custo.
+  const estoqueAcabadoValor = estoqueAcabado.reduce((s, i) => s +
+    (typeof i.valorCustoTotal === "number" ? i.valorCustoTotal
+      : num(i.quantidade) * num(i.custoUnitario)), 0);
+  const estoqueAcabadoUnidades = estoqueAcabado.reduce(
+    (s, i) => s + num(i.quantidade), 0);
+  const mesAtual = hoje.getMonth() + 1;
+  const semestreMeses = mesAtual <= 6 ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12];
+  const custoSemestre = vAno
+    .filter((v) => semestreMeses.includes(monthOf(v.data)))
+    .reduce((s, v) => s + (custoDaVenda(v)?.custo || 0), 0);
+  const giroSemestre = estoqueAcabadoValor > 0
+    ? custoSemestre / estoqueAcabadoValor : null;
   const finAno = financeiro.filter((f) => yearOf(f.data) === year &&
     !["estornado", "cancelado"].includes(f.status));
   const despesasAno = finAno.filter((f) => f.tipo === "despesa")
@@ -106,9 +156,11 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
     lucroBruto, lucroLiquido,
     margemLiquida: lucroLiquido !== null && faturamentoComCusto > 0
       ? lucroLiquido / faturamentoComCusto : null,
-    vendasComCusto: comCusto.length, faturamentoComCusto, custoItensVendidos,
-    estoqueAcabadoUnidades: null, estoqueAcabadoValor: null,
-    valorInsumos, giroSemestre: null, abaixoMinimo: null,
+    vendasComCusto, vendasCustoEstimado, vendasSemCusto,
+    faturamentoComCusto, custoItensVendidos, custoSemestre,
+    estoqueAcabadoUnidades, estoqueAcabadoValor,
+    valorInsumos, giroSemestre,
+    abaixoMinimo: estoqueAcabado.filter((i) => num(i.quantidade) < 5).length,
     despesasAno, perdasAno, vendasPorTipo, vendasPorCanal, recebidoPorForma,
   };
 }
