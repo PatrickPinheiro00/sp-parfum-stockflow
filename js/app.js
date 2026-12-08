@@ -222,6 +222,7 @@ const idOperacional = (prefixo) =>
 
 function estadoFluxo() {
   return {
+    clientes: dados.clientes,
     insumos: dados.insumos, lotesAmbar: dados.lotesAmbar,
     estoqueAcabado: dados.estoqueAcabado, compras: dados.compras,
     vendas: dados.vendas, financeiro: dados.financeiro,
@@ -497,15 +498,25 @@ function telaVendas(view) {
   const formVenda = pode("vendas") ? `
     <section class="section" style="margin-top:0" data-aba="nova"><h2>Nova venda</h2>
     <form id="form-venda" class="card form-grid">
-      <label>Produto (estoque acabado com saldo)
-        <select id="nv-item" required>
-          <option value="">Selecione…</option>
-          ${comSaldo.map((i) => `<option value="${esc(i.id)}" data-preco="${i.precoVenda || 0}">
-            ${esc(i.produto)} · ${esc(i.frasco)} · ${i.quantidade} un · custo ${brl(i.custoUnitario)}</option>`).join("")}
+      <label>Estoque acabado
+        <select id="nv-tipo-estoque">
+          <option value="perfume">Perfumes</option>
+          <option value="hidratante">Hidratantes</option>
+          <option value="body splash">Body Splash</option>
+          <option value="aromatizador">Aromatizadores</option>
         </select></label>
-      <label>Cliente<input id="nv-cliente" list="nv-clientes" required>
-        <datalist id="nv-clientes">${dados.clientes.map((c) =>
-          `<option value="${esc(c.nome)}">`).join("")}</datalist></label>
+      <label>Buscar produto<input id="nv-busca-produto" type="search"
+        placeholder="Digite para filtrar…"></label>
+      <label>Produto (com saldo)
+        <select id="nv-item" required></select></label>
+      <label>Cliente<input id="nv-cliente" autocomplete="off" required
+        placeholder="Digite e escolha na lista…">
+        <span id="nv-cliente-lista" class="sugestoes" hidden></span></label>
+      <div id="nv-novo-cliente" class="form-wide alert-box" hidden>
+        Cliente novo: será cadastrado ao confirmar a venda.
+        <label style="margin-top:8px">WhatsApp (opcional)
+          <input id="nv-cliente-contato" type="tel" placeholder="(85) 9…"></label>
+      </div>
       ${campoData("nv-data", "Data")}
       <label>Quantidade<input id="nv-qtd" type="number" min="1" step="1" value="1" required></label>
       <label>Preço unitário (R$)<input id="nv-preco" type="number" min="0" step="0.01" required></label>
@@ -576,10 +587,49 @@ function telaVendas(view) {
   render();
   const form = $("#form-venda");
   if (form) {
+    const semAcento = (t) => String(t || "").normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const renderProdutos = () => {
+      const tipo = $("#nv-tipo-estoque").value;
+      const busca = semAcento($("#nv-busca-produto").value);
+      const atual = $("#nv-item").value;
+      const itens = comSaldo
+        .filter((i) => i.tipo === tipo &&
+          (!busca || semAcento(i.produto + " " + i.frasco).includes(busca)))
+        .sort((a, b) => (a.produto + a.frasco).localeCompare(b.produto + b.frasco));
+      $("#nv-item").innerHTML = `<option value="">Selecione…</option>` +
+        itens.map((i) => `<option value="${esc(i.id)}" data-preco="${i.precoVenda || 0}">
+          ${esc(i.produto)} · ${esc(i.frasco)} · ${i.quantidade} un</option>`).join("");
+      if (itens.some((i) => i.id === atual)) $("#nv-item").value = atual;
+    };
+    renderProdutos();
+    $("#nv-tipo-estoque").addEventListener("change", renderProdutos);
+    $("#nv-busca-produto").addEventListener("input", renderProdutos);
     $("#nv-item").addEventListener("change", (ev) => {
       const opt = ev.target.selectedOptions[0];
       if (opt && opt.dataset.preco) $("#nv-preco").value = opt.dataset.preco;
     });
+    const caixaSugestoes = $("#nv-cliente-lista");
+    const atualizarCliente = () => {
+      const texto = $("#nv-cliente").value.trim();
+      const busca = semAcento(texto);
+      const exato = dados.clientes.some((c) => semAcento(c.nome) === busca);
+      const sugestoes = busca.length < 1 ? [] : dados.clientes
+        .filter((c) => semAcento(c.nome).includes(busca) && semAcento(c.nome) !== busca)
+        .sort((a, b) => a.nome.localeCompare(b.nome)).slice(0, 8);
+      caixaSugestoes.innerHTML = sugestoes.map((c) =>
+        `<button type="button" data-cliente="${esc(c.nome)}">${esc(c.nome)}</button>`).join("");
+      caixaSugestoes.hidden = !sugestoes.length;
+      caixaSugestoes.querySelectorAll("[data-cliente]").forEach((b) =>
+        b.addEventListener("click", () => {
+          $("#nv-cliente").value = b.dataset.cliente;
+          atualizarCliente();
+        }));
+      $("#nv-novo-cliente").hidden = !(texto.length >= 2 && !exato);
+    };
+    $("#nv-cliente").addEventListener("input", atualizarCliente);
+    $("#nv-cliente").addEventListener("blur", () =>
+      setTimeout(() => { caixaSugestoes.hidden = true; }, 200));
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const clienteNome = $("#nv-cliente").value.trim();
@@ -587,7 +637,9 @@ function telaVendas(view) {
         c.nome.toLowerCase() === clienteNome.toLowerCase());
       await executarFluxo(registrarVendaOperacional, {
         id: idOperacional("VEN-OP"), data: $("#nv-data").value,
-        cliente: clienteNome, clienteId: cliente ? cliente.id : "",
+        cliente: clienteNome, clienteId: cliente ? cliente.id : idOperacional("CLI"),
+        criarCliente: !cliente,
+        clienteContato: $("#nv-cliente-contato") ? $("#nv-cliente-contato").value : "",
         estoqueAcabadoId: $("#nv-item").value,
         quantidade: Number($("#nv-qtd").value),
         precoUnitario: Number($("#nv-preco").value),

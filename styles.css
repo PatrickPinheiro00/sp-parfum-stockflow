@@ -165,3 +165,5 @@ details.row-card[open]>summary::after{content:"⌄"}
 .sidebar-brand strong{display:block;font-family:Georgia,serif;color:#fff;font-size:18px}
 .sidebar-brand span{font-size:11px;letter-spacing:.08em;opacity:.75}
 #user-label{font-size:11px;opacity:.7;padding:0 14px}
+.sugestoes{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.sugestoes button{text-align:left;background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;color:var(--ink);font-size:14px}

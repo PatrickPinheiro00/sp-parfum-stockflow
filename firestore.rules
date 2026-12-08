@@ -89,7 +89,7 @@ service cloud.firestore {
     match /stockflow_clientes/{docId} {
       allow read: if stockflowPode("clientes") || stockflowPode("dashboard") ||
         stockflowPode("vendas");
-      allow write: if stockflowPode("clientes") || stockflowPode("importar");
+      allow write: if stockflowPode("clientes") || stockflowPode("vendas") || stockflowPode("importar");
     }
     match /stockflow_vendas/{docId} {
       allow read: if stockflowPode("vendas") || stockflowPode("dashboard") || stockflowPode("financeiro");

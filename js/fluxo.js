@@ -21,6 +21,7 @@
 // - cancelamento estorna estoque e financeiro sem apagar histórico.
 
 export const COLECOES = {
+  clientes: "stockflow_clientes",
   compras: "stockflow_compras",
   vendas: "stockflow_vendas",
   estoqueAcabado: "stockflow_estoque_acabado",
@@ -88,7 +89,7 @@ function textoObrigatorio(v, campo) {
 
 export function estadoVazio() {
   return {
-    insumos: [], lotesAmbar: [], estoqueAcabado: [], compras: [],
+    clientes: [], insumos: [], lotesAmbar: [], estoqueAcabado: [], compras: [],
     vendas: [], financeiro: [], movimentacoes: [], auditoria: [],
     envasamentos: [],
   };
@@ -560,7 +561,23 @@ export function registrarVendaOperacional(estadoAtual, entrada = {}) {
   const estado = clonarEstado(estadoAtual);
   const docs = coletor();
   const data = dataValida(entrada.data);
-  const cliente = textoObrigatorio(entrada.cliente, "cliente");
+  let cliente = textoObrigatorio(entrada.cliente, "cliente");
+  // Cliente novo pode nascer na própria venda, sem sair da tela.
+  let clienteRegistro = estado.clientes.find((c) =>
+    normalizarTexto(c.nome) === normalizarTexto(cliente));
+  if (clienteRegistro) cliente = clienteRegistro.nome;
+  else if (entrada.criarCliente) {
+    clienteRegistro = {
+      id: entrada.clienteId || gerarId(estado, "CLI", "clientes"),
+      nome: cliente, contato: String(entrada.clienteContato || "").trim(),
+      quantidadeVendas: 0, totalComprado: 0, totalRecebido: 0,
+      saldoAberto: 0, vendasPendentes: 0,
+      primeiraCompra: data, ultimaCompra: data,
+      origem: "Cadastro na venda", usuario: entrada.usuario || "",
+    };
+    estado.clientes.push(clienteRegistro);
+    docs.gravar(COLECOES.clientes, clienteRegistro);
+  }
   const item = estado.estoqueAcabado.find((i) => i.id === entrada.estoqueAcabadoId);
   if (!item) throw new Error("Item de estoque acabado não encontrado.");
   const quantidade = positivo(entrada.quantidade, "quantidade da venda");
@@ -601,7 +618,7 @@ export function registrarVendaOperacional(estadoAtual, entrada = {}) {
 
   const venda = {
     id: entrada.id || gerarId(estado, "VEN-OP", "vendas"),
-    data, cliente, clienteId: entrada.clienteId || "",
+    data, cliente, clienteId: clienteRegistro ? clienteRegistro.id : (entrada.clienteId || ""),
     estoqueAcabadoId: item.id, loteAmbarId: item.loteAmbarId || "",
     tipoProduto: item.tipo, essenciaProduto: item.produto, tamanho: item.frasco,
     quantidade, precoUnitario, precoVenda: total,
@@ -647,7 +664,8 @@ export function registrarVendaOperacional(estadoAtual, entrada = {}) {
     total, custoItens, lucroBruto, canal, tipoVenda, formaPagamento,
     usuario: entrada.usuario || "",
   });
-  return { estado, venda, lancamento, documentos: docs.lista() };
+  return { estado, venda, lancamento, cliente: clienteRegistro || null,
+    documentos: docs.lista() };
 }
 
 /* ---------------- 5) Cancelamento com estorno ---------------- */
