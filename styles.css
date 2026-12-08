@@ -128,3 +128,13 @@ label textarea{margin-top:5px;color:var(--ink)}
 .form-grid{display:grid;gap:4px 14px}
 @media(min-width:700px){.form-grid{grid-template-columns:1fr 1fr}.form-wide{grid-column:1/-1}}
 .form-grid .btn{grid-column:1/-1}
+
+/* ---------- Abas das páginas ---------- */
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;margin-bottom:4px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;border:1px solid var(--border);background:#fff;color:var(--muted);border-radius:999px;padding:9px 16px;font-size:13px;font-weight:600}
+.tabs button.active{background:var(--green);border-color:var(--green);color:#fff}
+details.row-card>summary{cursor:pointer;list-style:none}
+details.row-card>summary::-webkit-details-marker{display:none}
+details.row-card>summary::after{content:"›";color:var(--gold);font-weight:700;margin-left:8px}
+details.row-card[open]>summary::after{content:"⌄"}

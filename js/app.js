@@ -298,6 +298,25 @@ function navegar(rota) {
   window.scrollTo(0, 0);
 }
 
+// Abas no topo da página: cada bloco tem data-aba; só a aba ativa aparece.
+function aplicarAbas(view, abas) {
+  const presentes = abas.filter(([id]) => view.querySelector('[data-aba="' + id + '"]'));
+  if (presentes.length < 2) return;
+  const barra = document.createElement("div");
+  barra.className = "tabs";
+  barra.innerHTML = presentes.map(([id, rotulo], i) =>
+    `<button type="button" data-aba-btn="${id}" class="${i === 0 ? "active" : ""}">${rotulo}</button>`).join("");
+  view.prepend(barra);
+  const mostrar = (id) => {
+    view.querySelectorAll("[data-aba]").forEach((el) => { el.hidden = el.dataset.aba !== id; });
+    barra.querySelectorAll("[data-aba-btn]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.abaBtn === id));
+  };
+  barra.querySelectorAll("[data-aba-btn]").forEach((b) =>
+    b.addEventListener("click", () => mostrar(b.dataset.abaBtn)));
+  mostrar(presentes[0][0]);
+}
+
 function semDados(texto) {
   return `<div class="empty">${esc(texto)}</div>`;
 }
@@ -323,19 +342,13 @@ function telaDashboard(view) {
   const maxMes = Math.max(...k.meses.map((m) => m.faturamento), 1);
   const mesesNomes = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
   view.innerHTML = `
-    <div class="kpi-grid">
-      ${kpiCard("Faturamento " + k.ano, brl(k.faturamento), "mês a mês abaixo")}
+    <div class="kpi-grid" data-aba="resumo">
+      ${kpiCard("Faturamento " + k.ano, brl(k.faturamento), "gráfico na aba Gráficos")}
       ${kpiCard("Recebido " + k.ano, brl(k.recebido), "entrada de caixa registrada")}
       ${kpiCard("Vendas " + k.ano, String(k.numeroVendas),
         k.ticketMedio ? "ticket médio " + brl(k.ticketMedio) : "")}
       ${kpiCard("A receber (clientes)", brl(k.aReceberClientes),
         k.vendasAbertas ? { texto: k.vendasAbertas + " venda(s) com saldo aberto", alerta: true } : "sem saldo aberto")}
-      ${kpiCard("A receber (revendedores)", brl(k.aReceberRevendedores || 0),
-        dados.revendedores.length + " revendedor(es) cadastrado(s)")}
-      ${kpiCard("Clientes novos " + k.ano, String(k.clientesNovos),
-        k.taxaRecompra !== null ? "recompra " + Math.round(k.taxaRecompra * 100) + "% de " + k.totalClientes + " clientes" : "")}
-      ${kpiCard("Descontos em compras " + k.ano, brl(k.descontosCompras),
-        k.numeroCompras + " compra(s) · fretes " + brl(k.fretesCompras))}
       ${k.lucroBruto === null
         ? kpiCard("Lucro bruto / líquido", null, "sem vendas no ano", true)
         : kpiCard("Lucro bruto / líquido", brl(k.lucroBruto) + " / " + brl(k.lucroLiquido),
@@ -346,6 +359,14 @@ function telaDashboard(view) {
         ? kpiCard("Estoque acabado", dados.estoqueAcabado.reduce((s, i) => s + (i.quantidade || 0), 0) + " un",
             brl(dados.estoqueAcabado.reduce((s, i) => s + (i.valorCustoTotal || 0), 0)) + " a custo")
         : kpiCard("Estoque acabado", null, "importe estoque-acabado.csv", true)}
+    </div>
+    <div class="kpi-grid" data-aba="detalhes" style="margin-top:10px">
+      ${kpiCard("A receber (revendedores)", brl(k.aReceberRevendedores || 0),
+        dados.revendedores.length + " revendedor(es) cadastrado(s)")}
+      ${kpiCard("Clientes novos " + k.ano, String(k.clientesNovos),
+        k.taxaRecompra !== null ? "recompra " + Math.round(k.taxaRecompra * 100) + "% de " + k.totalClientes + " clientes" : "")}
+      ${kpiCard("Descontos em compras " + k.ano, brl(k.descontosCompras),
+        k.numeroCompras + " compra(s) · fretes " + brl(k.fretesCompras))}
       ${kpiCard("Valor em insumos", brl(k.valorInsumos),
         dados.insumos.length ? dados.insumos.length + " insumo(s) cadastrado(s)" : "nenhum insumo em estoque")}
       ${k.giroSemestre === null
@@ -360,12 +381,12 @@ function telaDashboard(view) {
       ${kpiCard("Recebido por forma", brl(k.recebidoPorForma.pix + k.recebidoPorForma.dinheiro + k.recebidoPorForma.prazo), "Pix " + brl(k.recebidoPorForma.pix) + " · dinheiro " + brl(k.recebidoPorForma.dinheiro) + " · prazo " + brl(k.recebidoPorForma.prazo) + " · sem forma " + brl(k.recebidoPorForma.naoInformado))}
     </div>
 
-    <section class="section"><h2>Vendas por tipo e canal · ${k.ano}</h2>
+    <section class="section" data-aba="graficos"><h2>Vendas por tipo e canal · ${k.ano}</h2>
       <div class="card"><p>Ativa ${k.vendasPorTipo.ativa} · Receptiva ${k.vendasPorTipo.receptiva} · Recompra ${k.vendasPorTipo.recompra}</p>
       <p>${Object.entries(k.vendasPorCanal).map(([c,n]) => esc(c) + " " + n).join(" · ")}</p></div>
     </section>
 
-    <section class="section"><h2>Faturamento mês a mês · ${k.ano}</h2>
+    <section class="section" data-aba="graficos"><h2>Faturamento mês a mês · ${k.ano}</h2>
       <div class="card"><div class="bars">
         ${k.meses.map((m) => `<div class="bar-col" title="${mesesNomes[m.mes - 1]}: ${brl(m.faturamento)}">
           <div class="bar${m.faturamento === maxMes && maxMes > 0 ? " peak" : ""}"
@@ -374,7 +395,7 @@ function telaDashboard(view) {
       </div></div>
     </section>
 
-    <section class="section"><h2>Ações rápidas</h2>
+    <section class="section" data-aba="resumo"><h2>Ações rápidas</h2>
       <div class="quick">
         <button type="button" class="primary" data-ir="vendas">Vendas</button>
         <button type="button" data-ir="clientes">Clientes</button>
@@ -383,7 +404,7 @@ function telaDashboard(view) {
       </div>
     </section>
 
-    <section class="section"><h2>Mais vendidos · ${k.ano}</h2>
+    <section class="section" data-aba="ranking"><h2>Mais vendidos · ${k.ano}</h2>
       <div class="card">${k.ranking.length
         ? `<ol class="rank">${k.ranking.map((r) =>
             `<li><span>${esc(r.nome)}</span><span>${r.quantidade} · ${brl(r.valor)}</span></li>`).join("")}</ol>`
@@ -391,6 +412,8 @@ function telaDashboard(view) {
     </section>`;
   view.querySelectorAll("[data-ir]").forEach((b) =>
     b.addEventListener("click", () => navegar(b.dataset.ir)));
+  aplicarAbas(view, [["resumo", "Resumo"], ["detalhes", "Detalhes"],
+    ["graficos", "Gráficos"], ["ranking", "Mais vendidos"]]);
 }
 
 /* ---------------- Vendas ---------------- */
@@ -405,7 +428,7 @@ function telaVendas(view) {
   const situacoes = [...new Set(dados.vendas.map((v) => v.situacaoVenda).filter(Boolean))].sort();
   const comSaldo = dados.estoqueAcabado.filter((i) => (i.quantidade || 0) > 0);
   const formVenda = pode("vendas") ? `
-    <section class="section" style="margin-top:0"><h2>Nova venda</h2>
+    <section class="section" style="margin-top:0" data-aba="nova"><h2>Nova venda</h2>
     <form id="form-venda" class="card form-grid">
       <label>Produto (estoque acabado com saldo)
         <select id="nv-item" required>
@@ -430,7 +453,7 @@ function telaVendas(view) {
       <button class="btn btn-gold" type="submit">Confirmar venda (baixa o estoque)</button>
     </form></section>` : "";
   view.innerHTML = formVenda + `
-    <div class="toolbar">
+    <div class="toolbar" data-aba="lista">
       <label>Buscar<input id="v-busca" type="search" placeholder="Cliente, essência…"></label>
       <label>Ano<select id="v-ano"><option value="">Todos</option>
         ${availableYears(dados.vendas, []).map((a) => `<option>${a}</option>`).join("")}</select></label>
@@ -439,8 +462,8 @@ function telaVendas(view) {
       <label>Situação<select id="v-sit"><option value="">Todas</option>
         ${situacoes.map((s) => `<option>${esc(s)}</option>`).join("")}</select></label>
     </div>
-    <div class="totals" id="v-totais"></div>
-    <div class="list" id="v-lista"></div>`;
+    <div class="totals" id="v-totais" data-aba="lista"></div>
+    <div class="list" id="v-lista" data-aba="lista"></div>`;
   const render = () => {
     const busca = $("#v-busca").value.toLowerCase();
     const ano = $("#v-ano").value, pag = $("#v-pag").value, sit = $("#v-sit").value;
@@ -507,6 +530,7 @@ function telaVendas(view) {
       }, "Venda confirmada e estoque baixado.");
     });
   }
+  aplicarAbas(view, [["lista", "Vendas"], ["nova", "+ Nova venda"]]);
 }
 
 /* ---------------- Clientes ---------------- */
@@ -526,7 +550,7 @@ function telaClientes(view) {
   const contatos = [...dados.crm]
     .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 30);
   view.innerHTML = `
-    <section class="section" style="margin-top:0"><h2>CRM — recompra</h2>
+    <section class="section" style="margin-top:0" data-aba="recompra"><h2>CRM — recompra</h2>
     <div class="list">${devidos.slice(0, 30).map((l) => `
       <article class="row-card">
         <div class="row-main"><span class="row-title">${esc(l.cliente)}
@@ -539,7 +563,7 @@ function telaClientes(view) {
           ${l.top3.length ? `<br>Top 3: ${l.top3.map((t, i) =>
             `${i + 1}. ${esc(t.produto)} (${t.quantidade}x)`).join(" · ")}` : ""}</div>
       </article>`).join("") || semDados("Nenhuma recompra vencida.")}</div></section>
-    <section class="section"><h2>Registrar pós-venda / contato</h2>
+    <section class="section" data-aba="posvenda"><h2>Registrar pós-venda / contato</h2>
     <form id="form-crm" class="card form-grid">
       <label>Cliente<input id="crm-cliente" list="crm-clientes" required>
         <datalist id="crm-clientes">${dados.clientes.map((c) =>
@@ -558,10 +582,10 @@ function telaClientes(view) {
         <div class="row-sub">${dataBR(c.data)}${c.observacao ? " · " + esc(c.observacao) : ""}
           ${c.proximoContato ? "· próximo " + dataBR(c.proximoContato) : ""}</div>
       </article>`).join("")}</div></section>
-    <div class="toolbar"><label>Buscar cliente
+    <div class="toolbar" data-aba="lista"><label>Buscar cliente
       <input id="c-busca" type="search" placeholder="Nome…"></label></div>
-    <div class="totals" id="c-totais"></div>
-    <div class="list" id="c-lista"></div>`;
+    <div class="totals" id="c-totais" data-aba="lista"></div>
+    <div class="list" id="c-lista" data-aba="lista"></div>`;
   const render = () => {
     const busca = $("#c-busca").value.toLowerCase();
     const lista = dados.clientes
@@ -569,10 +593,10 @@ function telaClientes(view) {
       .sort((a, b) => (b.totalComprado || 0) - (a.totalComprado || 0));
     $("#c-totais").innerHTML = `<span><strong>${lista.length}</strong> cliente(s)</span>`;
     $("#c-lista").innerHTML = lista.slice(0, 300).map((c) => `
-      <article class="row-card">
-        <div class="row-main"><span class="row-title">${esc(c.nome)}
+      <details class="row-card">
+        <summary class="row-main"><span class="row-title">${esc(c.nome)}
           ${c.saldoAberto > 0.005 ? `<span class="badge warn">saldo ${brl(c.saldoAberto)}</span>` : ""}</span>
-        <span class="row-value">${brl(c.totalComprado)}</span></div>
+        <span class="row-value">${brl(c.totalComprado)}</span></summary>
         <div class="row-sub">${(() => {
           const l = lembreteRecompra(dados.vendas, c, hojeISO());
           if (!l) return `${c.quantidadeVendas || 0} compra(s)`;
@@ -585,7 +609,7 @@ function telaClientes(view) {
               `${i + 1}. ${esc(t.produto)} (${t.quantidade}x)`).join(" · ")}` : "");
         })()}
         </div>
-      </article>`).join("") || semDados("Nenhum cliente encontrado.");
+      </details>`).join("") || semDados("Nenhum cliente encontrado.");
   };
   $("#c-busca").addEventListener("input", render);
   render();
@@ -602,6 +626,8 @@ function telaClientes(view) {
       proximoContato: $("#crm-proximo").value,
     }, "Contato registrado.");
   });
+  aplicarAbas(view, [["lista", "Clientes"], ["recompra", "Recompra"],
+    ["posvenda", "Pós-venda"]]);
 }
 
 /* ---------------- Compras (histórico) ---------------- */
@@ -610,7 +636,7 @@ function telaCompras(view) {
   const lista = [...dados.compras].sort((a, b) => (b.data || "").localeCompare(a.data || ""));
   const total = lista.reduce((s, c) => s + (c.totalRegistrado ?? c.totalAPagar ?? 0), 0);
   const formCompra = pode("compras") ? `
-    <section class="section" style="margin-top:0"><h2>Nova compra (recebimento total)</h2>
+    <section class="section" style="margin-top:0" data-aba="nova"><h2>Nova compra (recebimento total)</h2>
     <form id="form-compra" class="card form-grid">
       <label>Fornecedor<input id="nc-fornecedor" required></label>
       ${campoData("nc-data", "Data")}
@@ -630,13 +656,13 @@ function telaCompras(view) {
       <button class="btn btn-gold" type="submit">Receber compra e abastecer insumos</button>
     </form></section>` : "";
   view.innerHTML = formCompra + `
-    <div class="alert-box">Compras importadas são <strong>somente registro histórico</strong>:
+    <div class="alert-box" data-aba="historico">Compras importadas são <strong>somente registro histórico</strong>:
       não abasteceram o estoque de insumos. Compras novas pelo formulário acima
       abastecem os insumos no recebimento total.</div>
-    <div class="totals" style="margin-top:14px">
+    <div class="totals" style="margin-top:14px" data-aba="historico">
       <span><strong>${lista.length}</strong> compra(s)</span>
       <span>Total registrado <strong>${brl(total)}</strong></span></div>
-    <div class="list">${lista.map((c) => `
+    <div class="list" data-aba="historico">${lista.map((c) => `
       <article class="row-card">
         <div class="row-main"><span class="row-title">${esc(c.fornecedorRegistrado || c.fornecedor || "Fornecedor não anotado")}
           ${c.operacional ? '<span class="badge ok">abasteceu insumos</span>'
@@ -660,6 +686,7 @@ function telaCompras(view) {
       itens: $("#nc-itens").value,
     }, "Compra recebida e insumos abastecidos.");
   });
+  aplicarAbas(view, [["historico", "Compras"], ["nova", "+ Nova compra"]]);
 }
 
 /* ---------------- Estoque / Financeiro / Mais ---------------- */
@@ -680,7 +707,7 @@ function telaEstoque(view) {
 
   const datalistPerfumes = `<datalist id="perfumes-sp">${PERFUMES_SP.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
   const formProducao = pode("estoque") ? datalistPerfumes + `
-    <section class="section"><h2>Produção → lote âmbar</h2>
+    <section class="section" data-aba="producao"><h2>Produção → lote âmbar</h2>
     <form id="form-producao" class="card form-grid">
       <label>Produto (registrado ou novo)<input id="np-produto" list="perfumes-sp" placeholder="Escolha ou digite um novo" required></label>
       <label>Tipo<select id="np-tipo">${TIPOS_PRODUTO.map((t) =>
@@ -694,7 +721,7 @@ function telaEstoque(view) {
           placeholder="Essência X;50&#10;Base Perfume;450"></textarea></label>
       <button class="btn btn-gold" type="submit">Produzir (baixa os insumos)</button>
     </form></section>
-    <section class="section"><h2>Envasamento → estoque acabado</h2>
+    <section class="section" data-aba="envase"><h2>Envasamento → estoque acabado</h2>
     <form id="form-envase" class="card form-grid">
       <label>Lote âmbar<select id="ne-lote" required>
         <option value="">Selecione…</option>
@@ -711,7 +738,7 @@ function telaEstoque(view) {
         <textarea id="ne-insumos" rows="4" required
           placeholder="Frasco 50ml;10&#10;Válvula;10"></textarea></label>
       <button class="btn btn-gold" type="submit">Envasar (custo real do lote)</button>
-    </form></section>    <section class="section"><h2>Lançar no estoque acabado (sem produção)</h2>
+    </form></section>    <section class="section" data-aba="manual"><h2>Lançar no estoque acabado (sem produção)</h2>
     <form id="form-manual-acabado" class="card form-grid">
       <label>Produto (registrado ou novo)<input id="nm-produto" list="perfumes-sp" placeholder="Escolha ou digite um novo" required></label>
       <label>Tipo<select id="nm-tipo">${TIPOS_PRODUTO.map((t) =>
@@ -733,11 +760,11 @@ function telaEstoque(view) {
       <span>Insumos: <strong>${insumos.length}</strong> item(ns) ·
         <strong>${brl(valorInsumos)}</strong></span>
       <span>Âmbar: <strong>${lotesComSaldo.length}</strong> lote(s) com saldo</span></div>
-    <div class="toolbar"><label>Buscar produto acabado
+    <div class="toolbar" data-aba="acabado"><label>Buscar produto acabado
       <input id="e-busca" type="search" placeholder="Nome, tipo ou frasco…"></label></div>
-    <div class="list" id="e-lista"></div>
+    <div class="list" id="e-lista" data-aba="acabado"></div>
     ${formProducao}
-    <section class="section"><h2>Insumos</h2>
+    <section class="section" data-aba="insumos"><h2>Insumos</h2>
       <div class="list">${insumos.map((i) => `
         <article class="row-card">
           <div class="row-main"><span class="row-title">${esc(i.nome)}
@@ -747,7 +774,7 @@ function telaEstoque(view) {
             valor em estoque ${brl(i.valorEstoque)}</div>
         </article>`).join("") || semDados("Nenhum insumo abastecido ainda. Registre uma compra operacional.")}</div>
     </section>
-    <section class="section"><h2>Estoque âmbar</h2>
+    <section class="section" data-aba="ambar"><h2>Estoque âmbar</h2>
       <div class="list">${lotes.map((l) => `
         <article class="row-card">
           <div class="row-main"><span class="row-title">${esc(l.produto)}
@@ -758,7 +785,7 @@ function telaEstoque(view) {
             · custo do lote ${brl(l.custoTotal)}</div>
         </article>`).join("") || semDados("Nenhum lote âmbar ainda.")}</div>
     </section>
-    <section class="section"><h2>Movimentações recentes</h2>
+    <section class="section" data-aba="movimentacoes"><h2>Movimentações recentes</h2>
       <div class="list">${movimentacoes.map((m) => `
         <article class="row-card">
           <div class="row-main"><span class="row-title">${esc(m.tipo)}</span>
@@ -830,6 +857,9 @@ function telaEstoque(view) {
       data: $("#nm-data").value, observacoes: $("#nm-obs").value,
     }, "Produto lançado no estoque acabado.");
   });
+  aplicarAbas(view, [["acabado", "Acabado"], ["producao", "Produção"],
+    ["envase", "Envase"], ["manual", "+ Manual"], ["insumos", "Insumos"],
+    ["ambar", "Âmbar"], ["movimentacoes", "Movimentações"]]);
 }
 
 const ROTULOS_FINANCEIRO = {
@@ -854,7 +884,7 @@ function telaFinanceiro(view) {
   const aReceberFluxo = lancamentos.filter((f) => f.tipo === "conta_receber" && f.status === "aberta")
     .reduce((soma, f) => soma + (f.valor || 0), 0);
   const formDespesa = pode("financeiro") ? `
-    <section class="section" style="margin-top:0"><h2>Despesa ou perda</h2>
+    <section class="section" style="margin-top:0" data-aba="despesa"><h2>Despesa ou perda</h2>
     <form id="form-despesa" class="card form-grid">
       <label>Tipo<select id="fd-tipo">
         <option value="despesa">Despesa</option>
@@ -878,7 +908,7 @@ function telaFinanceiro(view) {
       <button class="btn btn-gold" type="submit">Lançar</button>
     </form></section>` : "";
   view.innerHTML = formDespesa + `
-    <div class="kpi-grid">
+    <div class="kpi-grid" data-aba="resumo">
       ${kpiCard("Recebido " + k.ano, brl(k.recebido), "entrada de caixa registrada")}
       ${kpiCard("A receber (clientes)", brl(k.aReceberClientes),
         { texto: k.vendasAbertas + " venda(s) com saldo", alerta: k.vendasAbertas > 0 })}
@@ -892,7 +922,7 @@ function telaFinanceiro(view) {
             "despesas " + brl(k.despesasAno) + " · perdas " + brl(k.perdasAno) +
             (k.vendasCustoEstimado ? " · " + k.vendasCustoEstimado + " venda(s) com custo do Base44" : ""))}
     </div>
-    <section class="section"><h2>Lançamentos do fluxo</h2>
+    <section class="section" data-aba="lancamentos"><h2>Lançamentos do fluxo</h2>
       <div class="list">${lancamentos.slice(0, 100).map((f) => `
         <article class="row-card">
           <div class="row-main"><span class="row-title">${esc(ROTULOS_FINANCEIRO[f.tipo] || f.tipo)}
@@ -911,7 +941,7 @@ function telaFinanceiro(view) {
             ? `<div class="row-sub" style="margin-top:6px">Cobrança preparada: ${esc(f.textoCobranca)}</div>` : ""}
         </article>`).join("") || semDados("Nenhum lançamento do fluxo ainda.")}</div>
     </section>
-    <section class="section"><h2>Vendas com saldo aberto</h2>
+    <section class="section" data-aba="receber"><h2>Vendas com saldo aberto</h2>
       <div class="list">${abertas.map((v) => `
         <article class="row-card">
           <div class="row-main"><span class="row-title">${esc(v.cliente)}${badgePagamento(v)}</span>
@@ -940,6 +970,8 @@ function telaFinanceiro(view) {
       }, "Lançamento registrado.");
     });
   }
+  aplicarAbas(view, [["resumo", "Resumo"], ["receber", "A receber"],
+    ["lancamentos", "Lançamentos"], ["despesa", "+ Despesa/perda"]]);
 }
 
 /* ---------------- Revendedores ---------------- */
@@ -958,7 +990,7 @@ function telaRevendedores(view) {
     ${regrasGestaoPendentes ? `<div class="alert-box">As regras novas do Firestore
       (revendedores/CRM) ainda precisam ser publicadas no Firebase Console
       para gravar nesta tela.</div>` : ""}
-    <section class="section" style="margin-top:0"><h2>Novo revendedor</h2>
+    <section class="section" style="margin-top:0" data-aba="novo"><h2>Novo revendedor</h2>
     <form id="form-revendedor" class="card form-grid">
       <label>Nome<input id="rv-nome" required></label>
       <label>Contato<input id="rv-contato" placeholder="WhatsApp"></label>
@@ -966,7 +998,7 @@ function telaRevendedores(view) {
         <input id="rv-limite" type="number" min="0" step="0.01" value="0"></label>
       <button class="btn btn-gold" type="submit">Cadastrar revendedor</button>
     </form></section>
-    <section class="section"><h2>Transferir para revendedor</h2>
+    <section class="section" data-aba="transferir"><h2>Transferir para revendedor</h2>
     <form id="form-transferencia" class="card form-grid">
       <label>Revendedor<select id="tr-rev" required><option value="">Selecione…</option>${opcoesRev}</select></label>
       <label>Produto (estoque com saldo)<select id="tr-item" required><option value="">Selecione…</option>${opcoesItem}</select></label>
@@ -982,7 +1014,7 @@ function telaRevendedores(view) {
         Cartão/prazo: já gera venda e conta a receber do revendedor.</p>
       <button class="btn btn-gold" type="submit">Transferir (baixa o estoque)</button>
     </form></section>
-    <section class="section"><h2>Acerto / devolução</h2>
+    <section class="section" data-aba="acerto"><h2>Acerto / devolução</h2>
     <form id="form-acerto" class="card form-grid">
       <label>Produto em poder do revendedor<select id="ac-item" required>
         <option value="">Selecione…</option>${opcoesEmPoder}</select></label>
@@ -997,7 +1029,7 @@ function telaRevendedores(view) {
       <label>Vencimento (prazo/cartão)<input id="ac-vencimento" type="date"></label>
       <button class="btn btn-gold" type="submit">Registrar</button>
     </form></section>
-    <section class="section"><h2>Revendedores</h2>
+    <section class="section" data-aba="lista"><h2>Revendedores</h2>
     <div class="list">${dados.revendedores.map((r) => `
       <article class="row-card">
         <div class="row-main"><span class="row-title">${esc(r.nome)}
@@ -1010,7 +1042,7 @@ function telaRevendedores(view) {
             `<br>${esc(i.produto)} ${esc(i.frasco)}: ${i.quantidade} un (${esc(i.modalidade || "consignado")})`).join("")}
         </div>
       </article>`).join("") || semDados("Nenhum revendedor cadastrado.")}</div></section>
-    <section class="section"><h2>Transferências e acertos recentes</h2>
+    <section class="section" data-aba="historico"><h2>Transferências e acertos recentes</h2>
     <div class="list">${[...dados.transferencias]
       .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 50)
       .map((t) => `<article class="row-card">
@@ -1057,6 +1089,9 @@ function telaRevendedores(view) {
         vencimento: $("#ac-vencimento").value }, "Acerto registrado.");
     }
   });
+  aplicarAbas(view, [["lista", "Revendedores"], ["novo", "+ Novo"],
+    ["transferir", "Transferir"], ["acerto", "Acerto/devolução"],
+    ["historico", "Histórico"]]);
 }
 
 /* ---------------- Backup e exportação ---------------- */
@@ -1078,16 +1113,16 @@ function telaExportar(view) {
   view.innerHTML = `
     <div class="alert-box">Exporta os dados já carregados neste aparelho.
       CSV abre no Excel; o relatório abre para imprimir/salvar em PDF.</div>
-    <section class="section"><h2>Excel (CSV)</h2>
+    <section class="section" data-aba="excel"><h2>Excel (CSV)</h2>
       <div class="menu-list">${EXPORTACOES.map(([id, rotulo]) =>
         `<button type="button" data-exportar="${id}">${rotulo}
           <span>${(dados[id] || []).length} registro(s)</span></button>`).join("")}
       </div></section>
-    <section class="section"><h2>Backup completo</h2>
+    <section class="section" data-aba="backup"><h2>Backup completo</h2>
       <div class="card"><p>Arquivo JSON com todos os dados carregados.</p>
       <p><button class="btn btn-gold" id="btn-backup" type="button">Baixar backup JSON</button></p></div>
     </section>
-    <section class="section"><h2>Relatório PDF</h2>
+    <section class="section" data-aba="relatorio"><h2>Relatório PDF</h2>
       <div class="card"><p>Resumo do ano selecionado (${anoSelecionado}) para imprimir ou salvar em PDF.</p>
       <p><button class="btn btn-gold" id="btn-relatorio" type="button">Abrir relatório</button></p></div>
     </section>`;
@@ -1131,6 +1166,8 @@ function telaExportar(view) {
     if (!janela) { toast("Permita pop-ups para abrir o relatório."); return; }
     janela.document.write(html); janela.document.close();
   });
+  aplicarAbas(view, [["excel", "Excel"], ["backup", "Backup"],
+    ["relatorio", "Relatório PDF"]]);
 }
 
 function telaMais(view) {
@@ -1219,20 +1256,20 @@ const IMPORTACOES = [
 function telaImportar(view) {
   if (!pode("importar")) { view.innerHTML = semDados("Sem permissão para importar."); return; }
   view.innerHTML = `
-    <div class="alert-box">Selecione os CSVs da base preparada
+    <div class="alert-box" data-aba="importar">Selecione os CSVs da base preparada
       (<em>stockflow-importacao</em>). Os arquivos são lidos neste aparelho e
       gravados no Firestore com IDs fixos — reimportar não duplica.
       Compras entram só como histórico, sem abastecer insumos.</div>
-    <div class="import-grid" style="margin-top:14px">
+    <div class="import-grid" style="margin-top:14px" data-aba="importar">
       ${IMPORTACOES.map((imp) => `
         <div class="card"><label>${imp.rotulo}
           <input type="file" accept=".csv,text/csv" id="file-${imp.id}"></label>
           <div class="import-status" id="status-${imp.id}"></div></div>`).join("")}
     </div>
-    <p style="margin-top:16px"><button class="btn btn-gold" id="btn-importar" type="button">
+    <p style="margin-top:16px" data-aba="importar"><button class="btn btn-gold" id="btn-importar" type="button">
       Importar arquivos selecionados</button></p>
-    <div class="import-status" id="import-resultado"></div>
-    <section class="section"><h2>Corrigir nomes pelo site</h2>
+    <div class="import-status" id="import-resultado" data-aba="importar"></div>
+    <section class="section" data-aba="nomes"><h2>Corrigir nomes pelo site</h2>
     <div class="card"><p>Troca os nomes vendidos e do estoque acabado pelos
       nomes exatos do catálogo do site (só os iguais/parecidos inequívocos).</p>
     <p><button class="btn btn-gold" id="btn-corrigir-nomes" type="button">
@@ -1344,6 +1381,7 @@ function telaImportar(view) {
       btn.disabled = false;
     }
   });
+  aplicarAbas(view, [["importar", "Importar CSV"], ["nomes", "Corrigir nomes"]]);
 }
 
 /* ---------------- Permissões da equipe ---------------- */
