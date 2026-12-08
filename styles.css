@@ -138,3 +138,30 @@ details.row-card>summary{cursor:pointer;list-style:none}
 details.row-card>summary::-webkit-details-marker{display:none}
 details.row-card>summary::after{content:"›";color:var(--gold);font-weight:700;margin-left:8px}
 details.row-card[open]>summary::after{content:"⌄"}
+
+/* ---------- Menu modelo Base44 ---------- */
+.nav-grupo{font-size:11px;letter-spacing:.08em;color:rgba(251,249,244,.55);margin:16px 14px 6px;font-weight:700}
+.nav-icone{display:inline-block;width:22px;text-align:center;margin-right:8px}
+.sidebar-nav button{display:flex;align-items:center;width:100%}
+.sidebar-nav button.active{background:var(--gold);color:var(--green)}
+.nav-seta{margin-left:auto;transition:transform .15s}
+.nav-pai.aberto .nav-seta{transform:rotate(90deg)}
+.nav-filhos{display:flex;flex-direction:column;gap:2px}
+.sidebar-nav .nav-filho{padding-left:44px;font-size:13px}
+#btn-minha-conta{background:none;border:0;border-top:1px solid rgba(255,255,255,.18);color:var(--cream);text-align:left;padding:13px 14px;font-size:14px;width:100%}
+#btn-menu{display:none;background:none;border:0;color:inherit;font-size:22px;padding:4px 6px}
+#menu-overlay{display:none}
+.bottom-nav button .nav-icone{display:block;width:auto;margin:0 auto 2px;font-size:17px}
+@media(max-width:899px){
+  #btn-menu{display:block}
+  .sidebar{display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;width:264px;z-index:30;background:var(--green);color:var(--cream);padding:20px 14px;transform:translateX(-105%);transition:transform .2s;box-shadow:0 0 40px rgba(0,0,0,.35)}
+  body.menu-aberto .sidebar{transform:none}
+  body.menu-aberto #menu-overlay{display:block;position:fixed;inset:0;z-index:25;background:rgba(4,41,28,.45)}
+  .sidebar-nav{overflow-y:auto;flex:1}
+  .sidebar-nav button{background:none;border:0;color:var(--cream);text-align:left;padding:11px 14px;border-radius:10px;font-size:14px}
+  .sidebar-nav button.active{background:var(--gold);color:var(--green);font-weight:700}
+}
+.sidebar-brand{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.sidebar-brand strong{display:block;font-family:Georgia,serif;color:#fff;font-size:18px}
+.sidebar-brand span{font-size:11px;letter-spacing:.08em;opacity:.75}
+#user-label{font-size:11px;opacity:.7;padding:0 14px}

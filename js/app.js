@@ -78,6 +78,9 @@ function atualizarSync() {
 let dadosCarregados = false;
 let anoSelecionado = new Date().getFullYear();
 let rotaAtual = "inicio";
+let abaInicial = null;
+let filtroTipoEstoque = "";
+let tipoDespesaInicial = "";
 
 function toast(msg) {
   const t = $("#toast");
@@ -255,45 +258,106 @@ function campoData(id, rotulo) {
 
 /* ---------------- Navegação ---------------- */
 
+// Menu no mesmo modelo do Base44: lateral agrupado + rodapé mobile.
 const ROTAS = [
-  { id: "inicio", rotulo: "Início", permissao: "dashboard" },
-  { id: "vendas", rotulo: "Vendas", permissao: "vendas" },
-  { id: "estoque", rotulo: "Estoque", permissao: "estoque" },
-  { id: "financeiro", rotulo: "Financeiro", permissao: "financeiro" },
-  { id: "mais", rotulo: "Mais", permissao: null },
-  { id: "clientes", rotulo: "Clientes", permissao: "clientes", secundaria: true },
-  { id: "compras", rotulo: "Compras", permissao: "compras", secundaria: true },
-  { id: "revendedores", rotulo: "Revendedores", permissao: "vendas", secundaria: true },
-  { id: "exportar", rotulo: "Backup e exportação", permissao: "dashboard", secundaria: true },
-  { id: "importar", rotulo: "Importar dados", permissao: "importar", secundaria: true },
-  { id: "permissoes", rotulo: "Permissões", permissao: "admin", secundaria: true },
+  { id: "inicio", rotulo: "Dashboard", icone: "▦", grupo: "PRINCIPAL", permissao: "dashboard", tela: "inicio" },
+  { id: "insumos", rotulo: "Insumos", icone: "⬢", grupo: "ESTOQUE", permissao: "estoque", tela: "estoque", aba: "insumos" },
+  { id: "movimentacoes", rotulo: "Movimentações", icone: "⇄", grupo: "ESTOQUE", permissao: "estoque", tela: "estoque", aba: "movimentacoes" },
+  { id: "pedidos", rotulo: "Pedidos de Compra", icone: "🛒", grupo: "ESTOQUE", permissao: "compras", tela: "compras" },
+  { id: "fornecedores", rotulo: "Fornecedores", icone: "🚚", grupo: "ESTOQUE", permissao: "compras", tela: "fornecedores" },
+  { id: "producao", rotulo: "Produção", icone: "◷", grupo: "FABRICAÇÃO", permissao: "estoque", pai: true },
+  { id: "producao-perfume", rotulo: "Perfumes", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "producao", tipo: "perfume", filhoDe: "producao" },
+  { id: "producao-hidratante", rotulo: "Hidratantes", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "producao", tipo: "hidratante", filhoDe: "producao" },
+  { id: "producao-body", rotulo: "Body Splash", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "producao", tipo: "body splash", filhoDe: "producao" },
+  { id: "ambar", rotulo: "Estoque Âmbar", icone: "💧", grupo: "FABRICAÇÃO", permissao: "estoque", pai: true },
+  { id: "ambar-perfume", rotulo: "Perfumes", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "ambar", tipo: "perfume", filhoDe: "ambar" },
+  { id: "ambar-hidratante", rotulo: "Hidratantes", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "ambar", tipo: "hidratante", filhoDe: "ambar" },
+  { id: "ambar-body", rotulo: "Body Splash", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "ambar", tipo: "body splash", filhoDe: "ambar" },
+  { id: "envasamento", rotulo: "Envasamento", icone: "🍸", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "envase" },
+  { id: "estoque", rotulo: "Estoque", icone: "🏪", grupo: "FABRICAÇÃO", permissao: "estoque", pai: true },
+  { id: "estoque-perfume", rotulo: "Perfumes", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "acabado", tipo: "perfume", filhoDe: "estoque" },
+  { id: "estoque-hidratante", rotulo: "Hidratantes", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "acabado", tipo: "hidratante", filhoDe: "estoque" },
+  { id: "estoque-body", rotulo: "Body Splash", grupo: "FABRICAÇÃO", permissao: "estoque", tela: "estoque", aba: "acabado", tipo: "body splash", filhoDe: "estoque" },
+  { id: "clientes", rotulo: "Clientes", icone: "👥", grupo: "COMERCIAL", permissao: "clientes", tela: "clientes" },
+  { id: "vendas", rotulo: "Vendas", icone: "💵", grupo: "COMERCIAL", permissao: "vendas", tela: "vendas" },
+  { id: "revendedores", rotulo: "Revendedores", icone: "👤", grupo: "COMERCIAL", permissao: "vendas", tela: "revendedores" },
+  { id: "transferencias", rotulo: "Transferências", icone: "⇄", grupo: "COMERCIAL", permissao: "vendas", tela: "revendedores", aba: "historico" },
+  { id: "financeiro", rotulo: "Financeiro", icone: "$", grupo: "FINANCEIRO", permissao: "financeiro", tela: "financeiro" },
+  { id: "despesas", rotulo: "Despesas", icone: "🧾", grupo: "FINANCEIRO", permissao: "financeiro", tela: "financeiro", aba: "despesa", despesa: "despesa" },
+  { id: "perdas", rotulo: "Perdas", icone: "⚠", grupo: "FINANCEIRO", permissao: "financeiro", tela: "financeiro", aba: "despesa", despesa: "perda" },
+  { id: "cobrancas", rotulo: "Cobranças", icone: "🤲", grupo: "FINANCEIRO", permissao: "financeiro", tela: "financeiro", aba: "receber" },
+  { id: "crm", rotulo: "CRM Clientes", icone: "🎧", grupo: "FINANCEIRO", permissao: "clientes", tela: "clientes", aba: "recompra" },
+  { id: "conta", rotulo: "Minha Conta", icone: "◉", permissao: null, tela: "conta" },
+  { id: "exportar", rotulo: "Backup e exportação", permissao: "dashboard", tela: "exportar", oculta: true },
+  { id: "importar", rotulo: "Importar dados", permissao: "importar", tela: "importar", oculta: true },
+  { id: "permissoes", rotulo: "Permissões", permissao: "admin", tela: "permissoes", oculta: true },
+];
+const RODAPE = [
+  ["inicio", "Início", "⌂"], ["vendas", "Vendas", "▤"],
+  ["insumos", "Insumos", "⬢"], ["financeiro", "Financeiro", "$"],
+  ["conta", "Perfil", "◉"],
 ];
 
 function montarNavegacao() {
-  const principais = ROTAS.filter((r) => !r.secundaria && (!r.permissao || pode(r.permissao)));
-  $("#bottom-nav").innerHTML = principais.map((r) =>
-    `<button type="button" data-rota="${r.id}">${r.rotulo}</button>`).join("");
-  const laterais = ROTAS.filter((r) => !r.permissao || pode(r.permissao));
-  $("#sidebar-nav").innerHTML = laterais.map((r) =>
-    `<button type="button" data-rota="${r.id}">${r.rotulo}</button>`).join("");
+  $("#bottom-nav").innerHTML = RODAPE.map(([id, rotulo, icone]) =>
+    `<button type="button" data-rota="${id}"><span class="nav-icone">${icone}</span>${rotulo}</button>`).join("");
+  const visiveis = ROTAS.filter((r) => r.grupo && !r.oculta &&
+    (!r.permissao || pode(r.permissao)));
+  let html = "", grupoAtual = "";
+  for (const r of visiveis) {
+    if (r.grupo !== grupoAtual) {
+      grupoAtual = r.grupo;
+      html += `<div class="nav-grupo">${grupoAtual}</div>`;
+    }
+    if (r.pai) {
+      html += `<button type="button" class="nav-pai" data-pai="${r.id}">
+        <span class="nav-icone">${r.icone}</span>${r.rotulo}<span class="nav-seta">›</span></button>
+        <div class="nav-filhos" data-filhos="${r.id}" hidden>`;
+    } else if (r.filhoDe) {
+      html += `<button type="button" class="nav-filho" data-rota="${r.id}">${r.rotulo}</button>`;
+      const proxima = visiveis[visiveis.indexOf(r) + 1];
+      if (!proxima || proxima.filhoDe !== r.filhoDe) html += "</div>";
+    } else {
+      html += `<button type="button" data-rota="${r.id}">
+        <span class="nav-icone">${r.icone || ""}</span>${r.rotulo}</button>`;
+    }
+  }
+  $("#sidebar-nav").innerHTML = html;
   document.querySelectorAll("[data-rota]").forEach((b) =>
     b.addEventListener("click", () => navegar(b.dataset.rota)));
+  document.querySelectorAll("[data-pai]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const filhos = document.querySelector('[data-filhos="' + b.dataset.pai + '"]');
+      if (filhos) filhos.hidden = !filhos.hidden;
+      b.classList.toggle("aberto", filhos && !filhos.hidden);
+    }));
 }
 
 function navegar(rota) {
   rotaAtual = rota;
+  document.body.classList.remove("menu-aberto");
+  const def = ROTAS.find((r) => r.id === rota) || ROTAS[0];
   document.querySelectorAll("[data-rota]").forEach((b) =>
     b.classList.toggle("active", b.dataset.rota === rota));
-  const def = ROTAS.find((r) => r.id === rota);
-  $("#view-title").textContent = def ? def.rotulo : "StockFlow";
+  if (def.filhoDe) {
+    const filhos = document.querySelector('[data-filhos="' + def.filhoDe + '"]');
+    if (filhos) filhos.hidden = false;
+    const pai = document.querySelector('[data-pai="' + def.filhoDe + '"]');
+    if (pai) pai.classList.add("aberto");
+  }
+  $("#view-title").textContent = def.rotulo;
+  abaInicial = def.aba || null;
+  filtroTipoEstoque = def.tipo || "";
+  tipoDespesaInicial = def.despesa || "";
   const view = $("#view");
   const telas = {
     inicio: telaDashboard, vendas: telaVendas, estoque: telaEstoque,
-    financeiro: telaFinanceiro, mais: telaMais, clientes: telaClientes,
-    compras: telaCompras, importar: telaImportar, permissoes: telaPermissoes,
+    financeiro: telaFinanceiro, conta: telaMais, clientes: telaClientes,
+    compras: telaCompras, fornecedores: telaFornecedores,
+    importar: telaImportar, permissoes: telaPermissoes,
     revendedores: telaRevendedores, exportar: telaExportar,
   };
-  (telas[rota] || telaDashboard)(view);
+  (telas[def.tela] || telaDashboard)(view);
   view.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
@@ -314,7 +378,10 @@ function aplicarAbas(view, abas) {
   };
   barra.querySelectorAll("[data-aba-btn]").forEach((b) =>
     b.addEventListener("click", () => mostrar(b.dataset.abaBtn)));
-  mostrar(presentes[0][0]);
+  const inicial = presentes.some(([id]) => id === abaInicial)
+    ? abaInicial : presentes[0][0];
+  abaInicial = null;
+  mostrar(inicial);
 }
 
 function semDados(texto) {
@@ -335,7 +402,7 @@ function telaDashboard(view) {
   if (!dadosCarregados) { view.innerHTML = semDados("Carregando…"); return; }
   if (!dados.vendas.length && !dados.compras.length) {
     view.innerHTML = `<div class="alert-box"><strong>Nenhum dado importado ainda.</strong>
-      ${pode("importar") ? 'Use <em>Mais → Importar dados</em> para cadastrar clientes, vendas e o histórico de compras.' : "Peça ao administrador para importar a base."}</div>`;
+      ${pode("importar") ? 'Use <em>Minha Conta → Importar dados</em> para cadastrar clientes, vendas e o histórico de compras.' : "Peça ao administrador para importar a base."}</div>`;
     return;
   }
   const k = computeKPIs(dados, anoSelecionado);
@@ -399,7 +466,7 @@ function telaDashboard(view) {
       <div class="quick">
         <button type="button" class="primary" data-ir="vendas">Vendas</button>
         <button type="button" data-ir="clientes">Clientes</button>
-        <button type="button" data-ir="compras">Compras</button>
+        <button type="button" data-ir="pedidos">Compras</button>
         <button type="button" data-ir="financeiro">Financeiro</button>
       </div>
     </section>
@@ -775,7 +842,7 @@ function telaEstoque(view) {
         </article>`).join("") || semDados("Nenhum insumo abastecido ainda. Registre uma compra operacional.")}</div>
     </section>
     <section class="section" data-aba="ambar"><h2>Estoque âmbar</h2>
-      <div class="list">${lotes.map((l) => `
+      <div class="list">${lotes.filter((l) => !filtroTipoEstoque || l.tipo === filtroTipoEstoque).map((l) => `
         <article class="row-card">
           <div class="row-main"><span class="row-title">${esc(l.produto)}
             <span class="badge">${esc(l.tipo)}</span>
@@ -798,8 +865,9 @@ function telaEstoque(view) {
 
   const render = () => {
     const busca = $("#e-busca").value.toLowerCase();
-    const filtrada = lista.filter((i) => !busca ||
-      (i.tipo + " " + i.produto + " " + i.frasco).toLowerCase().includes(busca));
+    const filtrada = lista.filter((i) =>
+      (!filtroTipoEstoque || i.tipo === filtroTipoEstoque) &&
+      (!busca || (i.tipo + " " + i.produto + " " + i.frasco).toLowerCase().includes(busca)));
     $("#e-lista").innerHTML = filtrada.slice(0, 300).map((i) => `
       <article class="row-card">
         <div class="row-main"><span class="row-title">${esc(i.produto)}
@@ -857,6 +925,10 @@ function telaEstoque(view) {
       data: $("#nm-data").value, observacoes: $("#nm-obs").value,
     }, "Produto lançado no estoque acabado.");
   });
+  if (filtroTipoEstoque) {
+    if ($("#np-tipo")) $("#np-tipo").value = filtroTipoEstoque;
+    if ($("#nm-tipo")) $("#nm-tipo").value = filtroTipoEstoque;
+  }
   aplicarAbas(view, [["acabado", "Acabado"], ["producao", "Produção"],
     ["envase", "Envase"], ["manual", "+ Manual"], ["insumos", "Insumos"],
     ["ambar", "Âmbar"], ["movimentacoes", "Movimentações"]]);
@@ -957,6 +1029,7 @@ function telaFinanceiro(view) {
       $("#fd-categoria").innerHTML = cats.map((c) => `<option>${esc(c)}</option>`).join("");
     };
     $("#fd-tipo").addEventListener("change", atualizarCategorias);
+    if (tipoDespesaInicial) $("#fd-tipo").value = tipoDespesaInicial;
     atualizarCategorias();
     formD.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -1170,11 +1243,30 @@ function telaExportar(view) {
     ["relatorio", "Relatório PDF"]]);
 }
 
+function telaFornecedores(view) {
+  const mapa = new Map();
+  for (const c of dados.compras) {
+    const nome = c.fornecedorRegistrado || c.fornecedor || "Fornecedor não anotado";
+    const f = mapa.get(nome) || { nome, compras: 0, total: 0, ultima: "" };
+    f.compras += 1;
+    f.total += c.totalRegistrado ?? c.totalAPagar ?? 0;
+    if ((c.data || "") > f.ultima) f.ultima = c.data;
+    mapa.set(nome, f);
+  }
+  const lista = [...mapa.values()].sort((a, b) => b.total - a.total);
+  view.innerHTML = `
+    <div class="totals"><span><strong>${lista.length}</strong> fornecedor(es)</span></div>
+    <div class="list">${lista.map((f) => `
+      <article class="row-card">
+        <div class="row-main"><span class="row-title">${esc(f.nome)}</span>
+        <span class="row-value">${brl(f.total)}</span></div>
+        <div class="row-sub">${f.compras} compra(s) registrada(s)
+          ${f.ultima ? "· última em " + dataBR(f.ultima) : ""}</div>
+      </article>`).join("") || semDados("Nenhum fornecedor ainda.")}</div>`;
+}
+
 function telaMais(view) {
   const itens = [
-    ["clientes", "Clientes", dados.clientes.length + " cadastrado(s)"],
-    ["compras", "Compras", "histórico, sem abastecer insumos"],
-    ["revendedores", "Revendedores", "consignado, cartão, prazo, devolução e acerto"],
     ["exportar", "Backup e exportação", "CSV (Excel), backup JSON e relatório PDF"],
     ["importar", "Importar dados", "clientes, vendas, compras e estoque via CSV local"],
     ["permissoes", "Permissões", "acesso individual da equipe"],
@@ -1458,7 +1550,14 @@ $("#form-email").addEventListener("submit", async (ev) => {
     mostrarLogin("E-mail ou senha inválidos, ou usuário sem acesso.");
   }
 });
-$("#btn-signout-side").addEventListener("click", () => signOut(auth));
+const btnConta = $("#btn-minha-conta");
+if (btnConta) btnConta.addEventListener("click", () => navegar("conta"));
+const btnMenu = $("#btn-menu");
+if (btnMenu) btnMenu.addEventListener("click", () =>
+  document.body.classList.toggle("menu-aberto"));
+const overlay = $("#menu-overlay");
+if (overlay) overlay.addEventListener("click", () =>
+  document.body.classList.remove("menu-aberto"));
 $("#year-select").addEventListener("change", (ev) => {
   anoSelecionado = Number(ev.target.value);
   navegar(rotaAtual);
