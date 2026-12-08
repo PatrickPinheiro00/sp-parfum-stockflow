@@ -1352,8 +1352,11 @@ const IMPORTACOES = [
     }) },
   { id: "vendas", rotulo: "vendas.csv", colecao: COL.vendas,
     converter: (r) => (r.linha_planilha || r.venda_id_origem) && ({
+      // Itens desmembrados da mesma linha (ex.: 10x20ml) têm item_origem
+      // 1.2, 1.3…: entram no id para não sobrescreverem uns aos outros.
       _id: r.linha_planilha
-        ? "VEN-" + r.linha_planilha + "-" + (r.venda_id_origem || "sem-id")
+        ? "VEN-" + r.linha_planilha + "-" + (r.venda_id_origem || "sem-id") +
+          (r.item_origem && r.item_origem !== "1.1" ? "-" + r.item_origem : "")
         : "VEN-BASE44-" + r.venda_id_origem + "-" + (r.item_origem || "1.1"),
       vendaIdOrigem: r.venda_id_origem, clienteId: r.cliente_id, cliente: r.cliente,
       data: r.data, tipoProduto: r.tipo_produto, essenciaProduto: r.essencia_produto,
