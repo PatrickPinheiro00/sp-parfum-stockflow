@@ -594,7 +594,7 @@ function telaVendas(view) {
       const busca = semAcento($("#nv-busca-produto").value);
       const atual = $("#nv-item").value;
       const itens = comSaldo
-        .filter((i) => i.tipo === tipo &&
+        .filter((i) => String(i.tipo || "").toLowerCase() === tipo &&
           (!busca || semAcento(i.produto + " " + i.frasco).includes(busca)))
         .sort((a, b) => (a.produto + a.frasco).localeCompare(b.produto + b.frasco));
       $("#nv-item").innerHTML = `<option value="">Selecione…</option>` +
@@ -894,7 +894,7 @@ function telaEstoque(view) {
         </article>`).join("") || semDados("Nenhum insumo abastecido ainda. Registre uma compra operacional.")}</div>
     </section>
     <section class="section" data-aba="ambar"><h2>Estoque âmbar</h2>
-      <div class="list">${lotes.filter((l) => !filtroTipoEstoque || l.tipo === filtroTipoEstoque).map((l) => `
+      <div class="list">${lotes.filter((l) => !filtroTipoEstoque || String(l.tipo || "").toLowerCase() === filtroTipoEstoque).map((l) => `
         <article class="row-card">
           <div class="row-main"><span class="row-title">${esc(l.produto)}
             <span class="badge">${esc(l.tipo)}</span>
@@ -918,7 +918,7 @@ function telaEstoque(view) {
   const render = () => {
     const busca = $("#e-busca").value.toLowerCase();
     const filtrada = lista.filter((i) =>
-      (!filtroTipoEstoque || i.tipo === filtroTipoEstoque) &&
+      (!filtroTipoEstoque || String(i.tipo || "").toLowerCase() === filtroTipoEstoque) &&
       (!busca || (i.tipo + " " + i.produto + " " + i.frasco).toLowerCase().includes(busca)));
     $("#e-lista").innerHTML = filtrada.slice(0, 300).map((i) => `
       <article class="row-card">
