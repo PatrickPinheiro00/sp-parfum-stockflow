@@ -5,7 +5,7 @@
    Nunca coloque aqui nenhuma chave de servidor (admin) ou senha. */
 window.SP_FIREBASE_CONFIG = {
   apiKey: "AIzaSyBvxVuMAZ0rH1YtyBEGpvW_jueywarzq1I",
-  authDomain: "sp-parfum-b7b71.firebaseapp.com",
+  authDomain: (location.hostname.endsWith(".web.app") || location.hostname.endsWith(".firebaseapp.com")) ? location.hostname : "sp-parfum-b7b71.firebaseapp.com",
   projectId: "sp-parfum-b7b71",
   storageBucket: "sp-parfum-b7b71.firebasestorage.app",
   messagingSenderId: "122876538332",
