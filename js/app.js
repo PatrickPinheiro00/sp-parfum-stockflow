@@ -15,7 +15,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { parseCSV, toNumber, slug } from "./csv.js";
 import { computeKPIs, availableYears } from "./kpi.js";
-import { NOMES_SITE } from "./nomes-site.js?v=5";
+import { NOMES_SITE } from "./nomes-site.js?v=6";
 import { PERFUMES_SP } from "./perfumes-sp.js";
 import {
   registrarCompraOperacional, registrarProducao, registrarEnvasamento,
@@ -1560,10 +1560,14 @@ const IMPORTACOES = [
     colecao: COL.transferencias,
     converter: (r) => r.transferencia_id && ({
       _id: r.transferencia_id, revendedorId: r.revendedor_id,
-      revendedor: r.revendedor, data: r.data, produto: r.produto,
+      revendedor: r.revendedor, data: r.data,
+      // Nome adequado do perfume (mesmo sistema do envase): o lote e a
+      // devolução apontam para o item salvo do estoque acabado.
+      produto: NOMES_SITE[r.produto] || r.produto,
+      nomeOriginal: NOMES_SITE[r.produto] ? r.produto : "",
       tipoProduto: r.tipo || "Perfume", frasco: r.frasco,
-      estoqueAcabadoId: slug(r.tipo || "Perfume") + "-" + slug(r.produto) +
-        "-" + slug(r.frasco),
+      estoqueAcabadoId: slug(r.tipo || "Perfume") + "-" +
+        slug(NOMES_SITE[r.produto] || r.produto) + "-" + slug(r.frasco),
       quantidade: toNumber(r.quantidade) || 0,
       precoUnitario: toNumber(r.preco_unitario) || 0,
       total: Math.round((toNumber(r.preco_unitario) || 0) *

@@ -381,8 +381,18 @@ export function devolverDeRevendedor(estadoAtual, entrada = {}) {
   if (!Number.isInteger(quantidade)) throw new Error("Quantidade deve ser inteira.");
   const alocacoes = alocarBaixa(rev, entrada, quantidade, { soConsignado: true });
   const primeiro = alocacoes[0].lote;
-  const item = estado.estoqueAcabado.find((i) => i.id === primeiro.estoqueAcabadoId);
-  if (!item) throw new Error("Item de estoque acabado não encontrado.");
+  let item = estado.estoqueAcabado.find((i) => i.id === primeiro.estoqueAcabadoId);
+  if (!item) {
+    // Devolução sempre retorna ao estoque acabado destinado: se o item
+    // ainda não existe (ex.: nome antigo importado), cria o destino.
+    item = { id: primeiro.estoqueAcabadoId, tipo: primeiro.tipo || "Perfume",
+      produto: primeiro.produto, frasco: primeiro.frasco, quantidade: 0,
+      custoUnitario: primeiro.custoUnitario || 0,
+      precoVenda: primeiro.precoTransferencia || 0,
+      valorCustoTotal: 0, valorVendaTotal: 0, status: "disponivel",
+      origem: "devolucao_revendedor" };
+    estado.estoqueAcabado.push(item);
+  }
   const saldoAntes = item.quantidade || 0;
   const custo = arredondarDinheiro(alocacoes.reduce(
     (s, a) => s + (a.lote.custoUnitario || 0) * a.quantidade, 0));

@@ -172,6 +172,7 @@ export const NOMES_SITE = {
  "GOOD GIRL BODY SPLASH": "Good Girl",
  "HALTANE": "Haltane",
  "Hero - Burberry": "Hero",
+ "HERO BURBERRY": "Hero",
  "J'ANDORE": "J'adore",
  "Karagoz - Nishane": "Karagoz",
  "Karlan Perfume de Marly": "Kalan",

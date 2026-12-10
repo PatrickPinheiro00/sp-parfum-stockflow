@@ -233,3 +233,22 @@ test("importação Base44: revendedor entra com lotes em poder e saldo", async (
   perto(revs[0].saldoDevedor, 190);
   assert.equal(revs[0].lotes[0].vencimento, "2027-01-02");
 });
+
+test("devolução sem item no acabado cria o destino e retorna", () => {
+  const estado = base();
+  estado.revendedores = [{ id: "REV-7", nome: "Importado", ativo: true,
+    saldoDevedor: 0, amostras: [], lotes: [{ id: "LOTE-1",
+      dataEntrada: "2026-10-16", estoqueAcabadoId: "perfume-hero-50ml",
+      produto: "Hero", tipo: "Perfume", frasco: "50ml",
+      quantidadeInicial: 2, quantidade: 2, custoUnitario: 16,
+      precoTransferencia: 40, modalidade: "consignado" }] }];
+  const d = devolverDeRevendedor(estado, { revendedorId: "REV-7",
+    estoqueAcabadoId: "perfume-hero-50ml", quantidade: 2,
+    data: "2026-12-10" });
+  const item = d.estado.estoqueAcabado.find((i) => i.id === "perfume-hero-50ml");
+  assert.ok(item);
+  assert.equal(item.produto, "Hero");
+  assert.equal(item.quantidade, 2);
+  perto(item.valorCustoTotal, 32);
+  assert.equal(item.status, "disponivel");
+});
