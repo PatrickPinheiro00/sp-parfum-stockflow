@@ -130,7 +130,7 @@ async function onAuthChange(user) {
   }
   usuario = user;
   $("#auth-loading").hidden = true;
-  if (!user) { mostrarLogin(); return; }
+  if (!user) { localStorage.removeItem("stockflow-login-em"); mostrarLogin(); return; }
   try {
     perfil = await carregarPerfil(user);
   } catch (e) {
@@ -249,8 +249,12 @@ function estadoFluxo() {
   };
 }
 
+let executandoFluxo = false;
 async function executarFluxo(funcao, entrada, mensagemOk) {
+  if (executandoFluxo) { toast("Aguarde a operação anterior concluir."); return null; }
+  executandoFluxo = true;
   try {
+    await carregarDados();
     const resultado = funcao(estadoFluxo(),
       { ...entrada, usuario: usuario ? usuario.email : "" });
     const batch = writeBatch(db);
@@ -267,7 +271,7 @@ async function executarFluxo(funcao, entrada, mensagemOk) {
   } catch (e) {
     toast(e.message || "Não foi possível concluir.");
     return null;
-  }
+  } finally { executandoFluxo = false; }
 }
 
 function campoData(id, rotulo) {
@@ -1496,7 +1500,7 @@ function telaMais(view) {
   </form></section>`;
   view.querySelectorAll("[data-ir]").forEach((b) =>
     b.addEventListener("click", () => navegar(b.dataset.ir)));
-  $("#btn-signout").addEventListener("click", () => signOut(auth));
+  $("#btn-signout").addEventListener("click", () => { localStorage.removeItem("stockflow-login-em"); signOut(auth); });
   $("#form-senha").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const senha = $("#nova-senha").value;
@@ -1821,6 +1825,7 @@ async function telaPermissoes(view) {
 
 $("#btn-google").addEventListener("click", async () => {
   const btn = $("#btn-google");
+  if (!auth) { mostrarLogin("Carregando… tente em instantes."); return; }
   if (btn.disabled) return;
   btn.disabled = true;
   try {
@@ -1870,6 +1875,13 @@ window.addEventListener("online", atualizarSync);
 window.addEventListener("offline", atualizarSync);
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("service-worker.js").catch(() => {});
+  navigator.serviceWorker.register("service-worker.js").then((reg) => {
+    reg.addEventListener("updatefound", () => {
+      const novo = reg.installing;
+      if (novo) novo.addEventListener("statechange", () => {
+        if (novo.state === "activated" && navigator.serviceWorker.controller) location.reload();
+      });
+    });
+  }).catch(() => {});
 }
 initFirebase().catch(() => mostrarLogin("Erro ao iniciar o Firebase."));
