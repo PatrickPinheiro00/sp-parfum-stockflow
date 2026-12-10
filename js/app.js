@@ -1788,6 +1788,14 @@ $("#btn-google").addEventListener("click", async () => {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
+    // No PWA instalado (iOS/Android) o popup do Google trava sem erro:
+    // vai direto pelo redirecionamento.
+    const instalado = window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    if (instalado) {
+      await signInWithRedirect(auth, new GoogleAuthProvider());
+      return;
+    }
     await signInWithPopup(auth, new GoogleAuthProvider());
   } catch (e) {
     console.error("Erro no login com Google:", e);
