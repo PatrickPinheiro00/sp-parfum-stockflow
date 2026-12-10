@@ -8,6 +8,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithEmailAndPassword,
   onAuthStateChanged, signOut, setPersistence, browserLocalPersistence,
+  EmailAuthProvider, linkWithCredential, updatePassword,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, collection, getDocs, writeBatch,
@@ -1470,10 +1471,30 @@ function telaMais(view) {
     ${itens.map(([id, rotulo, sub]) =>
       `<button type="button" data-ir="${id}">${rotulo}<span>${esc(sub)}</span></button>`).join("")}
     <button type="button" id="btn-signout">Sair<span>${esc(usuario ? usuario.email : "")}</span></button>
-  </div>`;
+  </div>
+  <section class="section"><h2>Senha para o app instalado</h2>
+  <form id="form-senha" class="card form-grid">
+    <p class="form-wide kpi-note">No app da tela inicial o login Google volta pra tela inicial.
+      Defina uma senha aqui (logado no navegador) e entre no app com e-mail e senha.</p>
+    <label>Nova senha<input id="nova-senha" type="password" minlength="6" required autocomplete="new-password"></label>
+    <button class="btn btn-gold" type="submit">Definir senha</button>
+  </form></section>`;
   view.querySelectorAll("[data-ir]").forEach((b) =>
     b.addEventListener("click", () => navegar(b.dataset.ir)));
   $("#btn-signout").addEventListener("click", () => signOut(auth));
+  $("#form-senha").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const senha = $("#nova-senha").value;
+    try {
+      const temSenha = (usuario.providerData || []).some((p) => p.providerId === "password");
+      if (temSenha) await updatePassword(usuario, senha);
+      else await linkWithCredential(usuario, EmailAuthProvider.credential(usuario.email, senha));
+      toast("Senha definida. Entre no app com e-mail e senha.");
+      $("#nova-senha").value = "";
+    } catch (e) {
+      toast("Erro ao definir senha: " + (e.code || e.message));
+    }
+  });
 }
 
 /* ---------------- Importador local de CSVs ----------------
