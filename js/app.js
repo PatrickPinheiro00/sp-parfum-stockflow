@@ -25,10 +25,11 @@ import {
 } from "./fluxo.js";
 import {
   cadastrarRevendedor, transferirParaRevendedor, devolverDeRevendedor,
-  acertarRevendedor, registrarDespesaPerda, historicoCliente,
+  acertarRevendedor, registrarAmostraRevendedor, lotesRevendedor,
+  resumoRevendedor, registrarDespesaPerda, historicoCliente,
   lembreteRecompra, registrarContatoCRM, gerarCSV, backupJSON,
   CATEGORIAS_DESPESA, CATEGORIAS_PERDA, TIPOS_CONTATO_CRM,
-} from "./gestao.js?v=3";
+} from "./gestao.js?v=4";
 
 const ADMIN_EMAILS = ["patrick.pinheiro00@gmail.com", "negahskf@gmail.com"];
 const COL = {
@@ -1106,16 +1107,92 @@ function telaRevendedores(view) {
   const opcoesRev = dados.revendedores.filter((r) => r.ativo !== false)
     .map((r) => `<option value="${esc(r.id)}">${esc(r.nome)}</option>`).join("");
   const opcoesItem = comSaldo.map((i) =>
-    `<option value="${esc(i.id)}" data-preco="${i.precoVenda || 0}">${esc(i.produto)} · ${esc(i.frasco)} · ${i.quantidade} un</option>`).join("");
-  const emPoder = dados.revendedores.flatMap((r) =>
-    (r.estoqueEmPoder || []).map((i) => ({ rev: r, item: i })));
-  const opcoesEmPoder = emPoder.map(({ rev, item }) =>
-    `<option value="${esc(rev.id)}|${esc(item.estoqueAcabadoId)}">${esc(rev.nome)} — ${esc(item.produto)} · ${esc(item.frasco)} · ${item.quantidade} un (${esc(item.modalidade || "consignado")})</option>`).join("");
+    `<option value="${esc(i.id)}" data-preco="${i.precoVenda || 0}" data-produto="${esc(i.produto)}">${esc(i.produto)} · ${esc(i.frasco)} · ${i.quantidade} un</option>`).join("");
+  const rotuloModalidade = { consignado: "Consignado", cartao: "Cartão", prazo: "Prazo" };
+  const cardRevendedor = (r) => {
+    const lotes = lotesRevendedor(r).filter((l) => l.quantidade > 0)
+      .sort((a, b) => String(a.dataEntrada || "").localeCompare(String(b.dataEntrada || "")));
+    const resumo = resumoRevendedor(r, dados.vendas);
+    const historico = dados.transferencias.filter((t) => t.revendedorId === r.id)
+      .sort((a, b) => (b.data || "").localeCompare(a.data || ""));
+    const linhaLote = (l) => `
+      <article class="row-card">
+        <div class="row-main"><span class="row-title">${esc(l.produto)} · ${esc(l.frasco)}
+          <span class="badge">${esc(rotuloModalidade[l.modalidade] || l.modalidade || "Consignado")}</span></span>
+        <span class="row-value">${l.quantidade} un</span></div>
+        <div class="row-sub">Entrada ${dataBR(l.dataEntrada)} · inicial ${l.quantidadeInicial || l.quantidade} un
+          · custo ${brl(l.custoUnitario || 0)} · preço revendedor ${brl(l.precoTransferencia || 0)}
+          · lucro/un ${brl((l.precoTransferencia || 0) - (l.custoUnitario || 0))}</div>
+        <div class="form-grid" style="margin-top:8px">
+          <label>Qtd<input type="number" min="1" max="${l.quantidade}" step="1" value="1"
+            data-baixa-qtd="${esc(l.id)}"></label>
+          <label>Data<input type="date" value="${hojeISO()}" data-baixa-data="${esc(l.id)}"></label>
+          <label>Forma (vendeu)<select data-baixa-forma="${esc(l.id)}">
+            <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option>
+            <option value="prazo">Prazo</option><option value="cartao">Cartão</option></select></label>
+          <label>Vencimento (prazo/cartão)<input type="date" data-baixa-venc="${esc(l.id)}"></label>
+          <label>Motivo (opcional)<input data-baixa-motivo="${esc(l.id)}"></label>
+          <button type="button" class="btn btn-gold" data-baixa="vendeu"
+            data-rev="${esc(r.id)}" data-lote="${esc(l.id)}">Vendeu</button>
+          ${(l.modalidade || "consignado") === "consignado" ? `<button type="button" class="btn btn-ghost"
+            data-baixa="devolveu" data-rev="${esc(r.id)}" data-lote="${esc(l.id)}">Devolveu</button>` : ""}
+        </div>
+      </article>`;
+    return `
+    <details class="row-card">
+      <summary>
+        <span class="row-title">${esc(r.nome)}
+          ${r.saldoDevedor > 0.005 ? `<span class="badge warn">saldo ${brl(r.saldoDevedor)}</span>` : ""}</span>
+        <span class="row-value">${resumo.unidadesEmPoder} un · lucro ${brl(resumo.lucroRealizado)}</span>
+        <div class="row-sub">${r.contato ? esc(r.contato) + " · " : ""}valor em poder ${brl(resumo.valorEmPoder)}
+          · lucro potencial ${brl(resumo.lucroPotencialEmPoder)}
+          ${r.limiteCredito ? "· limite " + brl(r.limiteCredito) : ""}</div>
+      </summary>
+      <div class="tabs" style="margin-top:10px">
+        ${[["estoque", "Estoque"], ["amostras", "Amostras"], ["historico", "Histórico"], ["financeiro", "Financeiro"]]
+          .map(([id, rotulo], i) => `<button type="button" data-rev-aba="${id}" data-rev="${esc(r.id)}"
+            class="${i === 0 ? "active" : ""}">${rotulo}</button>`).join("")}
+      </div>
+      <div data-rev-painel="estoque" data-rev="${esc(r.id)}">
+        <div class="list">${lotes.map(linhaLote).join("") ||
+          semDados("Nenhum produto em poder deste revendedor.")}</div>
+      </div>
+      <div data-rev-painel="amostras" data-rev="${esc(r.id)}" hidden>
+        <div class="tabs">
+          <button type="button" data-amostra-filtro="tem" data-rev="${esc(r.id)}" class="active">Tem amostra</button>
+          <button type="button" data-amostra-filtro="nao" data-rev="${esc(r.id)}">Não tem</button>
+        </div>
+        <label>Buscar perfume<input data-amostra-busca="${esc(r.id)}" placeholder="Digite para filtrar"></label>
+        <div class="list" data-amostra-lista="${esc(r.id)}" style="margin-top:8px"></div>
+      </div>
+      <div data-rev-painel="historico" data-rev="${esc(r.id)}" hidden>
+        <label>Filtrar<select data-hist-filtro="${esc(r.id)}">
+          <option value="">Tudo</option><option value="entrada">Entradas</option>
+          <option value="baixa">Baixas/vendas</option><option value="devolucao">Devoluções</option>
+          <option value="amostra">Amostras</option></select></label>
+        <div class="list" data-hist-lista="${esc(r.id)}" style="margin-top:8px"></div>
+      </div>
+      <div data-rev-painel="financeiro" data-rev="${esc(r.id)}" hidden>
+        <div class="row-sub">Lucro total realizado <strong>${brl(resumo.lucroRealizado)}</strong>
+          · lucro potencial em poder (consignado) <strong>${brl(resumo.lucroPotencialEmPoder)}</strong><br>
+          Valor em poder ${brl(resumo.valorEmPoder)} · saldo devedor ${brl(resumo.saldoDevedor)}</div>
+        <div class="list" style="margin-top:8px">${resumo.lucroPorProduto.map((p) => `
+          <article class="row-card"><div class="row-main">
+            <span class="row-title">${esc(p.produto)}</span>
+            <span class="row-value">lucro ${brl(p.lucroRealizado)}</span></div>
+            <div class="row-sub">${p.quantidade} un vendidas · total ${brl(p.total)}</div>
+          </article>`).join("") || semDados("Nenhuma venda deste revendedor ainda.")}</div>
+      </div>
+    </details>`;
+  };
   view.innerHTML = `
     ${regrasGestaoPendentes ? `<div class="alert-box">As regras novas do Firestore
       (revendedores/CRM) ainda precisam ser publicadas no Firebase Console
       para gravar nesta tela.</div>` : ""}
-    <section class="section" style="margin-top:0" data-aba="novo"><h2>Novo revendedor</h2>
+    <section class="section" style="margin-top:0" data-aba="lista"><h2>Revendedores</h2>
+    <div class="list">${dados.revendedores.map(cardRevendedor).join("") ||
+      semDados("Nenhum revendedor cadastrado.")}</div></section>
+    <section class="section" data-aba="novo"><h2>Novo revendedor</h2>
     <form id="form-revendedor" class="card form-grid">
       <label>Nome<input id="rv-nome" required></label>
       <label>Contato<input id="rv-contato" placeholder="WhatsApp"></label>
@@ -1126,48 +1203,22 @@ function telaRevendedores(view) {
     <section class="section" data-aba="transferir"><h2>Transferir para revendedor</h2>
     <form id="form-transferencia" class="card form-grid">
       <label>Revendedor<select id="tr-rev" required><option value="">Selecione…</option>${opcoesRev}</select></label>
+      <label>Buscar produto<input id="tr-busca" placeholder="Digite para filtrar"></label>
       <label>Produto (estoque com saldo)<select id="tr-item" required><option value="">Selecione…</option>${opcoesItem}</select></label>
       ${campoData("tr-data", "Data")}
       <label>Quantidade<input id="tr-qtd" type="number" min="1" step="1" value="1" required></label>
-      <label>Preço unitário (R$)<input id="tr-preco" type="number" min="0" step="0.01" required></label>
+      <label>Preço revendedor unitário (R$)<input id="tr-preco" type="number" min="0" step="0.01" required></label>
       <label>Modalidade<select id="tr-modalidade">
         <option value="consignado">Consignado</option>
         <option value="cartao">Cartão de crédito</option>
         <option value="prazo">Prazo</option></select></label>
       <label>Vencimento (cartão/prazo)<input id="tr-vencimento" type="date"></label>
+      <label>Motivo (opcional)<input id="tr-motivo"></label>
       <p class="form-wide kpi-note">Consignado: débito só no acerto, pode devolver.
         Cartão/prazo: já gera venda e conta a receber do revendedor.</p>
       <button class="btn btn-gold" type="submit">Transferir (baixa o estoque)</button>
     </form></section>
-    <section class="section" data-aba="acerto"><h2>Acerto / devolução</h2>
-    <form id="form-acerto" class="card form-grid">
-      <label>Produto em poder do revendedor<select id="ac-item" required>
-        <option value="">Selecione…</option>${opcoesEmPoder}</select></label>
-      ${campoData("ac-data", "Data")}
-      <label>Quantidade<input id="ac-qtd" type="number" min="1" step="1" value="1" required></label>
-      <label>Ação<select id="ac-acao">
-        <option value="acerto">Acerto (vendeu/pagou)</option>
-        <option value="devolucao">Devolução (só consignado)</option></select></label>
-      <label>Forma do acerto<select id="ac-forma">
-        <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option>
-        <option value="prazo">Prazo</option><option value="cartao">Cartão</option></select></label>
-      <label>Vencimento (prazo/cartão)<input id="ac-vencimento" type="date"></label>
-      <button class="btn btn-gold" type="submit">Registrar</button>
-    </form></section>
-    <section class="section" data-aba="lista"><h2>Revendedores</h2>
-    <div class="list">${dados.revendedores.map((r) => `
-      <article class="row-card">
-        <div class="row-main"><span class="row-title">${esc(r.nome)}
-          ${r.saldoDevedor > 0.005 ? `<span class="badge warn">saldo ${brl(r.saldoDevedor)}</span>` : ""}</span>
-        <span class="row-value">${r.unidadesEmPoder || 0} un em poder</span></div>
-        <div class="row-sub">${r.contato ? esc(r.contato) + " · " : ""}
-          valor em poder ${brl(r.valorEmPoder || 0)}
-          ${r.limiteCredito ? "· limite " + brl(r.limiteCredito) : ""}
-          ${(r.estoqueEmPoder || []).map((i) =>
-            `<br>${esc(i.produto)} ${esc(i.frasco)}: ${i.quantidade} un (${esc(i.modalidade || "consignado")})`).join("")}
-        </div>
-      </article>`).join("") || semDados("Nenhum revendedor cadastrado.")}</div></section>
-    <section class="section" data-aba="historico"><h2>Transferências e acertos recentes</h2>
+    <section class="section" data-aba="historico"><h2>Histórico geral</h2>
     <div class="list">${[...dados.transferencias]
       .sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 50)
       .map((t) => `<article class="row-card">
@@ -1175,8 +1226,101 @@ function telaRevendedores(view) {
           <span class="badge">${esc(t.modalidade)}</span></span>
         <span class="row-value">${t.total ? brl(t.total) : t.quantidade + " un"}</span></div>
         <div class="row-sub">${dataBR(t.data)} · ${esc(t.produto)} · ${esc(t.frasco)} · ${t.quantidade} un
-          ${t.vencimento ? "· vence " + dataBR(t.vencimento) : ""}</div>
-      </article>`).join("") || semDados("Nenhuma transferência ainda.")}</div></section>`;
+          ${t.vencimento ? "· vence " + dataBR(t.vencimento) : ""}
+          ${t.motivo ? "· " + esc(t.motivo) : ""}</div>
+      </article>`).join("") || semDados("Nenhuma movimentação ainda.")}</div></section>`;
+  // Amostras: por padrão só as que tem; as que não tem ficam ocultas.
+  const estadoAmostra = {};
+  const renderAmostras = (revId) => {
+    const rev = dados.revendedores.find((r) => r.id === revId);
+    const lista = view.querySelector(`[data-amostra-lista="${CSS.escape(revId)}"]`);
+    if (!rev || !lista) return;
+    const filtro = estadoAmostra[revId] || "tem";
+    const busca = (view.querySelector(`[data-amostra-busca="${CSS.escape(revId)}"]`)?.value || "")
+      .toLowerCase();
+    const tem = new Map((rev.amostras || []).map((a) => [a.produto.toLowerCase(), a]));
+    const nomes = PERFUMES_SP.filter((n) =>
+      (filtro === "tem") === tem.has(n.toLowerCase()) &&
+      n.toLowerCase().includes(busca));
+    lista.innerHTML = nomes.map((n) => {
+      const amostra = tem.get(n.toLowerCase());
+      return `<article class="row-card"><div class="row-main">
+        <span class="row-title">${esc(n)}</span>
+        ${amostra
+          ? `<span class="row-value">desde ${dataBR(amostra.dataEntrega)}</span>`
+          : `<button type="button" class="btn btn-ghost" data-amostra-entregar="${esc(n)}"
+              data-rev="${esc(revId)}">Entregar amostra</button>`}
+        </div>${amostra ? `<div class="row-sub"><button type="button" class="btn btn-ghost"
+          data-amostra-desfazer="${esc(n)}" data-rev="${esc(revId)}">Desfazer</button></div>` : ""}
+      </article>`;
+    }).join("") || semDados(filtro === "tem"
+      ? "Nenhuma amostra entregue ainda." : "Nenhum perfume sem amostra neste filtro.");
+    lista.querySelectorAll("[data-amostra-entregar]").forEach((b) =>
+      b.addEventListener("click", () => executarFluxo(registrarAmostraRevendedor, {
+        id: idOperacional("AMO-REV"), revendedorId: revId,
+        produto: b.dataset.amostraEntregar, data: hojeISO(),
+      }, "Amostra registrada.")));
+    lista.querySelectorAll("[data-amostra-desfazer]").forEach((b) =>
+      b.addEventListener("click", () => executarFluxo(registrarAmostraRevendedor, {
+        id: idOperacional("AMO-REV"), revendedorId: revId,
+        produto: b.dataset.amostraDesfazer, data: hojeISO(), acao: "desfazer",
+      }, "Amostra desfeita.")));
+  };
+  const renderHistorico = (revId) => {
+    const lista = view.querySelector(`[data-hist-lista="${CSS.escape(revId)}"]`);
+    if (!lista) return;
+    const filtro = view.querySelector(`[data-hist-filtro="${CSS.escape(revId)}"]`)?.value || "";
+    const tipoDe = (t) => t.modalidade === "devolucao" ? "devolucao"
+      : t.modalidade === "acerto" ? "baixa"
+      : String(t.modalidade || "").startsWith("amostra") ? "amostra" : "entrada";
+    const rotulo = { entrada: "Entrada", baixa: "Baixa/venda",
+      devolucao: "Devolução", amostra: "Amostra" };
+    lista.innerHTML = dados.transferencias
+      .filter((t) => t.revendedorId === revId && (!filtro || tipoDe(t) === filtro))
+      .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
+      .map((t) => `<article class="row-card">
+        <div class="row-main"><span class="row-title">${esc(t.produto)}
+          <span class="badge">${rotulo[tipoDe(t)]}</span></span>
+        <span class="row-value">${t.total ? brl(t.total) : t.quantidade + " un"}</span></div>
+        <div class="row-sub">${dataBR(t.data)} · ${esc(t.frasco)} · ${t.quantidade} un
+          ${t.motivo ? "· " + esc(t.motivo) : ""}</div>
+      </article>`).join("") || semDados("Nada neste filtro.");
+  };
+  dados.revendedores.forEach((r) => { renderAmostras(r.id); renderHistorico(r.id); });
+  view.querySelectorAll("[data-rev-aba]").forEach((b) =>
+    b.addEventListener("click", () => {
+      view.querySelectorAll(`[data-rev-aba][data-rev="${CSS.escape(b.dataset.rev)}"]`)
+        .forEach((x) => x.classList.toggle("active", x === b));
+      view.querySelectorAll(`[data-rev-painel][data-rev="${CSS.escape(b.dataset.rev)}"]`)
+        .forEach((p) => { p.hidden = p.dataset.revPainel !== b.dataset.revAba; });
+    }));
+  view.querySelectorAll("[data-amostra-filtro]").forEach((b) =>
+    b.addEventListener("click", () => {
+      estadoAmostra[b.dataset.rev] = b.dataset.amostraFiltro;
+      view.querySelectorAll(`[data-amostra-filtro][data-rev="${CSS.escape(b.dataset.rev)}"]`)
+        .forEach((x) => x.classList.toggle("active", x === b));
+      renderAmostras(b.dataset.rev);
+    }));
+  view.querySelectorAll("[data-amostra-busca]").forEach((input) =>
+    input.addEventListener("input", () => renderAmostras(input.dataset.amostraBusca)));
+  view.querySelectorAll("[data-hist-filtro]").forEach((sel) =>
+    sel.addEventListener("change", () => renderHistorico(sel.dataset.histFiltro)));
+  view.querySelectorAll("[data-baixa]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const loteId = b.dataset.lote;
+      const campo = (attr) => view.querySelector(`[data-baixa-${attr}="${CSS.escape(loteId)}"]`);
+      const base = { revendedorId: b.dataset.rev, loteId,
+        data: campo("data").value, quantidade: Number(campo("qtd").value),
+        motivo: campo("motivo").value };
+      if (b.dataset.baixa === "devolveu") {
+        await executarFluxo(devolverDeRevendedor,
+          { ...base, id: idOperacional("DEV-REV") }, "Devolução registrada.");
+      } else {
+        await executarFluxo(acertarRevendedor, { ...base,
+          id: idOperacional("ACE-REV"), formaPagamento: campo("forma").value,
+          vencimento: campo("venc").value }, "Baixa registrada.");
+      }
+    }));
   $("#form-revendedor").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     await executarFluxo(cadastrarRevendedor, {
@@ -1185,12 +1329,25 @@ function telaRevendedores(view) {
       limiteCredito: Number($("#rv-limite").value || 0), data: hojeISO(),
     }, "Revendedor cadastrado.");
   });
+  $("#tr-busca").addEventListener("input", (ev) => {
+    const termo = ev.target.value.toLowerCase();
+    [...$("#tr-item").options].forEach((opt) => {
+      opt.hidden = !!opt.value && !opt.textContent.toLowerCase().includes(termo);
+    });
+  });
   $("#tr-item").addEventListener("change", (ev) => {
     const opt = ev.target.selectedOptions[0];
     if (opt && opt.dataset.preco) $("#tr-preco").value = opt.dataset.preco;
   });
   $("#form-transferencia").addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    const rev = dados.revendedores.find((r) => r.id === $("#tr-rev").value);
+    const opt = $("#tr-item").selectedOptions[0];
+    const produto = opt?.dataset.produto || "";
+    const temAmostra = rev && (rev.amostras || []).some(
+      (a) => a.produto.toLowerCase() === produto.toLowerCase());
+    if (rev && produto && !temAmostra &&
+        !confirm(`${rev.nome} ainda não tem amostra de ${produto}. Transferir mesmo assim?`)) return;
     await executarFluxo(transferirParaRevendedor, {
       id: idOperacional("TRF-REV"), revendedorId: $("#tr-rev").value,
       estoqueAcabadoId: $("#tr-item").value, data: $("#tr-data").value,
@@ -1198,25 +1355,11 @@ function telaRevendedores(view) {
       precoUnitario: Number($("#tr-preco").value),
       modalidade: $("#tr-modalidade").value,
       vencimento: $("#tr-vencimento").value,
+      motivo: $("#tr-motivo").value,
     }, "Transferência registrada.");
   });
-  $("#form-acerto").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const [revendedorId, estoqueAcabadoId] = $("#ac-item").value.split("|");
-    const base = { revendedorId, estoqueAcabadoId, data: $("#ac-data").value,
-      quantidade: Number($("#ac-qtd").value) };
-    if ($("#ac-acao").value === "devolucao") {
-      await executarFluxo(devolverDeRevendedor,
-        { ...base, id: idOperacional("DEV-REV") }, "Devolução registrada.");
-    } else {
-      await executarFluxo(acertarRevendedor, { ...base,
-        id: idOperacional("ACE-REV"), formaPagamento: $("#ac-forma").value,
-        vencimento: $("#ac-vencimento").value }, "Acerto registrado.");
-    }
-  });
   aplicarAbas(view, [["lista", "Revendedores"], ["novo", "+ Novo"],
-    ["transferir", "Transferir"], ["acerto", "Acerto/devolução"],
-    ["historico", "Histórico"]]);
+    ["transferir", "Transferir"], ["historico", "Histórico"]]);
 }
 
 /* ---------------- Backup e exportação ---------------- */

@@ -148,3 +148,65 @@ test("exportação CSV com escape e backup JSON", () => {
   const backup = JSON.parse(backupJSON({ vendas: [1] }, "2026-01-01T00:00:00Z"));
   assert.equal(backup.dados.vendas.length, 1);
 });
+
+test("lotes separados, baixa FIFO, lucro realizado/potencial e amostra", async () => {
+  const { registrarAmostraRevendedor, resumoRevendedor, lotesRevendedor } =
+    await import("../js/gestao.js");
+  let e = comRevendedor();
+  // Dois lotes consignados do mesmo produto, preços diferentes.
+  e = transferirParaRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 4, modalidade: "consignado",
+    precoUnitario: 40, data: "2026-01-02" }).estado;
+  e = transferirParaRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 4, modalidade: "consignado",
+    precoUnitario: 45, data: "2026-01-05" }).estado;
+  let rev = e.revendedores[0];
+  assert.equal(lotesRevendedor(rev).length, 2);
+  assert.equal(rev.unidadesEmPoder, 8);
+  let resumo = resumoRevendedor(rev, e.vendas);
+  perto(resumo.lucroRealizado, 0);
+  perto(resumo.lucroPotencialEmPoder, 4 * 30 + 4 * 35);
+  // Baixa de 5 por produto: FIFO (4 do lote antigo a 40 + 1 do novo a 45).
+  const r = acertarRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 5, formaPagamento: "pix",
+    data: "2026-01-10" });
+  e = r.estado; rev = r.revendedor;
+  perto(r.venda.precoVenda, 205);
+  perto(r.venda.lucroBruto, 155);
+  assert.equal(lotesRevendedor(rev).length, 1);
+  assert.equal(lotesRevendedor(rev)[0].quantidade, 3);
+  resumo = resumoRevendedor(rev, e.vendas);
+  perto(resumo.lucroRealizado, 155);
+  perto(resumo.lucroPotencialEmPoder, 105);
+  assert.equal(resumo.lucroPorProduto[0].produto, "Perfume Teste");
+  // Devolução do restante volta ao acabado com motivo no histórico.
+  const d = devolverDeRevendedor(e, { revendedorId: "REV-1",
+    estoqueAcabadoId: "ACAB-1", quantidade: 3, data: "2026-01-12",
+    motivo: "não girou" });
+  e = d.estado;
+  assert.equal(e.estoqueAcabado[0].quantidade, 15);
+  assert.equal(d.devolucao.motivo, "não girou");
+  // Amostra: entrega e desfaz sem baixar estoque.
+  let a = registrarAmostraRevendedor(e, { revendedorId: "REV-1",
+    produto: "Asad", data: "2026-01-13" });
+  e = a.estado;
+  assert.equal(a.revendedor.amostras.length, 1);
+  assert.equal(a.revendedor.amostras[0].dataEntrega, "2026-01-13");
+  assert.equal(e.estoqueAcabado[0].quantidade, 15);
+  a = registrarAmostraRevendedor(e, { revendedorId: "REV-1",
+    produto: "Asad", data: "2026-01-14", acao: "desfazer" });
+  assert.equal(a.revendedor.amostras.length, 0);
+});
+
+test("migração: estoqueEmPoder antigo vira lote sem perda", async () => {
+  const { lotesRevendedor, resumoRevendedor } = await import("../js/gestao.js");
+  const rev = { id: "REV-9", nome: "Antigo", dataCadastro: "2025-12-01",
+    saldoDevedor: 0, estoqueEmPoder: [{ estoqueAcabadoId: "ACAB-1",
+      produto: "Perfume Teste", tipo: "perfume", frasco: "50ml",
+      quantidade: 3, custoUnitario: 10, precoTransferencia: 40,
+      modalidade: "consignado" }] };
+  const lotes = lotesRevendedor(rev);
+  assert.equal(lotes.length, 1);
+  assert.equal(lotes[0].dataEntrada, "2025-12-01");
+  perto(resumoRevendedor(rev, []).lucroPotencialEmPoder, 90);
+});

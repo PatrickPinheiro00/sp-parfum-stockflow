@@ -90,22 +90,130 @@ function lancar(estado, docs, lanc) {
   estado.financeiro.push(r); docs.gravar(COLECOES_GESTAO.financeiro, r);
   return r;
 }
+// Lotes do revendedor: cada transferência é um lote próprio (data, custo,
+// preço e modalidade não se misturam). Estoque antigo agregado
+// (estoqueEmPoder) é migrado para lotes sem perda.
+export function lotesRevendedor(rev) {
+  if (!Array.isArray(rev.lotes)) {
+    rev.lotes = (rev.estoqueEmPoder || []).filter((i) => i.quantidade > 0)
+      .map((i, idx) => ({
+        id: i.loteId || `LOTE-MIG-${rev.id || "REV"}-${idx + 1}`,
+        transferenciaId: i.transferenciaId || "",
+        dataEntrada: i.dataEntrada || rev.dataCadastro || "",
+        estoqueAcabadoId: i.estoqueAcabadoId, produto: i.produto,
+        tipo: i.tipo || "", frasco: i.frasco || "",
+        quantidadeInicial: i.quantidadeInicial || i.quantidade,
+        quantidade: i.quantidade, custoUnitario: i.custoUnitario || 0,
+        precoTransferencia: i.precoTransferencia || 0,
+        modalidade: i.modalidade || "consignado",
+      }));
+  }
+  if (!Array.isArray(rev.amostras)) rev.amostras = [];
+  return rev.lotes;
+}
 function recalcularRevendedor(rev) {
-  rev.estoqueEmPoder = (rev.estoqueEmPoder || []).filter((i) => i.quantidade > 0);
-  rev.unidadesEmPoder = rev.estoqueEmPoder.reduce((s, i) => s + i.quantidade, 0);
+  const lotes = lotesRevendedor(rev).filter((l) => l.quantidade > 0);
+  rev.lotes = lotes;
+  // estoqueEmPoder derivado (compatibilidade com telas/KPIs existentes).
+  const porItem = new Map();
+  for (const l of lotes) {
+    const atual = porItem.get(l.estoqueAcabadoId) || {
+      estoqueAcabadoId: l.estoqueAcabadoId, produto: l.produto, tipo: l.tipo,
+      frasco: l.frasco, quantidade: 0, custoUnitario: l.custoUnitario || 0,
+      precoTransferencia: l.precoTransferencia || 0, modalidade: l.modalidade,
+    };
+    atual.quantidade += l.quantidade;
+    atual.precoTransferencia = l.precoTransferencia || 0;
+    atual.modalidade = l.modalidade;
+    porItem.set(l.estoqueAcabadoId, atual);
+  }
+  rev.estoqueEmPoder = [...porItem.values()];
+  rev.unidadesEmPoder = lotes.reduce((s, l) => s + l.quantidade, 0);
   rev.valorEmPoder = arredondarDinheiro(
-    rev.estoqueEmPoder.reduce((s, i) => s + i.quantidade * (i.precoTransferencia || 0), 0));
+    lotes.reduce((s, l) => s + l.quantidade * (l.precoTransferencia || 0), 0));
+  rev.lucroPotencialEmPoder = arredondarDinheiro(lotes
+    .filter((l) => (l.modalidade || "consignado") === "consignado")
+    .reduce((s, l) => s + l.quantidade *
+      ((l.precoTransferencia || 0) - (l.custoUnitario || 0)), 0));
   rev.saldoDevedor = arredondarDinheiro(rev.saldoDevedor || 0);
+}
+// Resumo financeiro do revendedor. Lucro realizado vem das vendas dele:
+// cartão/prazo já nasce venda na transferência; consignado nasce no acerto.
+// Assim não há dupla contagem.
+export function resumoRevendedor(rev, vendas = []) {
+  const lotes = lotesRevendedor(rev).filter((l) => l.quantidade > 0);
+  const minhas = vendas.filter((v) => v.revendedorId === rev.id &&
+    v.status !== "cancelada" &&
+    String(v.situacaoVenda || "").toLowerCase() !== "cancelada");
+  const porProduto = new Map();
+  for (const v of minhas) {
+    const produto = v.essenciaProduto || v.produto || "";
+    const atual = porProduto.get(produto) ||
+      { produto, quantidade: 0, total: 0, lucroRealizado: 0 };
+    atual.quantidade += v.quantidade || 0;
+    atual.total = arredondarDinheiro(atual.total + (v.precoVenda || 0));
+    atual.lucroRealizado = arredondarDinheiro(
+      atual.lucroRealizado + (v.lucroBruto || 0));
+    porProduto.set(produto, atual);
+  }
+  return {
+    unidadesEmPoder: lotes.reduce((s, l) => s + l.quantidade, 0),
+    valorEmPoder: arredondarDinheiro(lotes.reduce(
+      (s, l) => s + l.quantidade * (l.precoTransferencia || 0), 0)),
+    lucroPotencialEmPoder: arredondarDinheiro(lotes
+      .filter((l) => (l.modalidade || "consignado") === "consignado")
+      .reduce((s, l) => s + l.quantidade *
+        ((l.precoTransferencia || 0) - (l.custoUnitario || 0)), 0)),
+    lucroRealizado: arredondarDinheiro(
+      minhas.reduce((s, v) => s + (v.lucroBruto || 0), 0)),
+    saldoDevedor: arredondarDinheiro(rev.saldoDevedor || 0),
+    lucroPorProduto: [...porProduto.values()]
+      .sort((a, b) => b.lucroRealizado - a.lucroRealizado),
+  };
+}
+// Baixa FIFO: lote mais antigo primeiro. Por lote específico se loteId vier.
+function alocarBaixa(rev, entrada, quantidade, { soConsignado = false } = {}) {
+  let lotes = lotesRevendedor(rev).filter((l) => l.quantidade > 0);
+  if (entrada.loteId) lotes = lotes.filter((l) => l.id === entrada.loteId);
+  else if (entrada.estoqueAcabadoId) {
+    lotes = lotes.filter((l) => l.estoqueAcabadoId === entrada.estoqueAcabadoId);
+  }
+  if (soConsignado) {
+    lotes = lotes.filter((l) => (l.modalidade || "consignado") === "consignado");
+  }
+  lotes = [...lotes].sort((a, b) =>
+    String(a.dataEntrada || "").localeCompare(String(b.dataEntrada || "")));
+  const disponivel = lotes.reduce((s, l) => s + l.quantidade, 0);
+  if (!lotes.length || disponivel <= 0) {
+    throw new Error(soConsignado
+      ? "Revendedor não tem esse produto consignado em poder."
+      : "Revendedor não tem esse produto em poder.");
+  }
+  if (quantidade > disponivel) {
+    throw new Error("Quantidade maior que o estoque em poder do revendedor.");
+  }
+  const modalidades = new Set(lotes.slice(0, lotes.findIndex((l, i) =>
+    lotes.slice(0, i + 1).reduce((s, x) => s + x.quantidade, 0) >= quantidade) + 1)
+    .map((l) => l.modalidade || "consignado"));
+  if (modalidades.size > 1) {
+    throw new Error("Produto com modalidades diferentes: baixe por lote.");
+  }
+  const alocacoes = [];
+  let restante = quantidade;
+  for (const lote of lotes) {
+    if (restante <= 0) break;
+    const q = Math.min(restante, lote.quantidade);
+    alocacoes.push({ lote, quantidade: q });
+    restante -= q;
+  }
+  return alocacoes;
 }
 function acharRevendedor(estado, id) {
   const rev = estado.revendedores.find((r) => r.id === id);
   if (!rev) throw new Error("Revendedor não encontrado.");
   if (rev.ativo === false) throw new Error("Revendedor inativo.");
-  rev.estoqueEmPoder = rev.estoqueEmPoder || [];
+  lotesRevendedor(rev);
   return rev;
-}
-function itemEmPoder(rev, estoqueAcabadoId) {
-  return rev.estoqueEmPoder.find((i) => i.estoqueAcabadoId === estoqueAcabadoId);
 }
 
 /* ---------------- Revendedores ---------------- */
@@ -122,7 +230,7 @@ export function cadastrarRevendedor(estadoAtual, entrada = {}) {
     id: entrada.id || gerarId(estado, "REV", "revendedores"),
     nome, contato: String(entrada.contato || "").trim(),
     limiteCredito: arredondarDinheiro(numeroNaoNegativo(entrada.limiteCredito, "limite de crédito")),
-    ativo: true, saldoDevedor: 0, estoqueEmPoder: [],
+    ativo: true, saldoDevedor: 0, estoqueEmPoder: [], lotes: [], amostras: [],
     unidadesEmPoder: 0, valorEmPoder: 0,
     dataCadastro: dataValida(entrada.data || new Date().toISOString().slice(0, 10)),
     usuario: entrada.usuario || "",
@@ -172,23 +280,24 @@ export function transferirParaRevendedor(estadoAtual, entrada = {}) {
   item.status = item.quantidade > 0 ? "disponivel" : "esgotado";
   docs.gravar(COLECOES_GESTAO.estoqueAcabado, item);
 
-  let emPoder = itemEmPoder(rev, item.id);
-  if (!emPoder) {
-    emPoder = { estoqueAcabadoId: item.id, produto: item.produto, tipo: item.tipo,
-      frasco: item.frasco, quantidade: 0, custoUnitario: item.custoUnitario || 0,
-      precoTransferencia: precoUnitario, modalidade };
-    rev.estoqueEmPoder.push(emPoder);
-  }
-  emPoder.quantidade += quantidade;
-  emPoder.precoTransferencia = precoUnitario;
-  emPoder.modalidade = modalidade;
+  const transferenciaId = entrada.id || gerarId(estado, "TRF-REV", "transferencias");
+  const lote = {
+    id: entrada.loteId || gerarId(estado, "LOTE-REV", "transferencias"),
+    transferenciaId, dataEntrada: data,
+    estoqueAcabadoId: item.id, produto: item.produto, tipo: item.tipo,
+    frasco: item.frasco, quantidadeInicial: quantidade, quantidade,
+    custoUnitario: item.custoUnitario || 0,
+    precoTransferencia: precoUnitario, modalidade,
+  };
+  rev.lotes.push(lote);
 
   const transferencia = {
-    id: entrada.id || gerarId(estado, "TRF-REV", "transferencias"),
+    id: transferenciaId, loteId: lote.id,
     data, revendedorId: rev.id, revendedor: rev.nome,
     estoqueAcabadoId: item.id, produto: item.produto, tipoProduto: item.tipo,
     frasco: item.frasco, quantidade, precoUnitario, total, custoItens,
     modalidade, vencimento, status: "em_poder_do_revendedor",
+    motivo: String(entrada.motivo || "").trim(),
     usuario: entrada.usuario || "",
   };
   estado.transferencias.push(transferencia);
@@ -234,43 +343,40 @@ export function transferirParaRevendedor(estadoAtual, entrada = {}) {
   auditar(estado, docs, { acao: "transferencia_revendedor", data,
     transferenciaId: transferencia.id, revendedorId: rev.id, modalidade,
     quantidade, total, usuario: entrada.usuario || "" });
-  return { estado, transferencia, venda, revendedor: rev, documentos: docs.lista() };
+  return { estado, transferencia, venda, lote, revendedor: rev, documentos: docs.lista() };
 }
 
 // Devolução (consignado): volta ao estoque acabado, sem venda/débito.
+// Baixa FIFO do lote mais antigo, ou do lote informado.
 export function devolverDeRevendedor(estadoAtual, entrada = {}) {
   const estado = estadoBase(estadoAtual);
   const docs = coletor();
   const data = dataValida(entrada.data);
   const rev = acharRevendedor(estado, entrada.revendedorId);
-  const emPoder = itemEmPoder(rev, entrada.estoqueAcabadoId);
-  if (!emPoder || emPoder.quantidade <= 0) {
-    throw new Error("Revendedor não tem esse produto em poder.");
-  }
-  if (emPoder.modalidade && emPoder.modalidade !== "consignado") {
-    throw new Error("Devolução só para consignado; cartão/prazo já é venda.");
-  }
   const quantidade = numeroPositivo(entrada.quantidade, "quantidade");
-  if (!Number.isInteger(quantidade) || quantidade > emPoder.quantidade) {
-    throw new Error("Quantidade de devolução maior que o estoque em poder.");
-  }
-  const item = estado.estoqueAcabado.find((i) => i.id === entrada.estoqueAcabadoId);
+  if (!Number.isInteger(quantidade)) throw new Error("Quantidade deve ser inteira.");
+  const alocacoes = alocarBaixa(rev, entrada, quantidade, { soConsignado: true });
+  const primeiro = alocacoes[0].lote;
+  const item = estado.estoqueAcabado.find((i) => i.id === primeiro.estoqueAcabadoId);
   if (!item) throw new Error("Item de estoque acabado não encontrado.");
   const saldoAntes = item.quantidade || 0;
-  const custo = arredondarDinheiro((emPoder.custoUnitario || 0) * quantidade);
+  const custo = arredondarDinheiro(alocacoes.reduce(
+    (s, a) => s + (a.lote.custoUnitario || 0) * a.quantidade, 0));
   item.quantidade = saldoAntes + quantidade;
   item.valorCustoTotal = arredondarDinheiro((item.valorCustoTotal || 0) + custo);
   item.valorVendaTotal = arredondarDinheiro((item.precoVenda || 0) * item.quantidade);
   item.status = "disponivel";
   docs.gravar(COLECOES_GESTAO.estoqueAcabado, item);
-  emPoder.quantidade -= quantidade;
+  for (const a of alocacoes) a.lote.quantidade -= a.quantidade;
   recalcularRevendedor(rev);
   docs.gravar(COLECOES_GESTAO.revendedores, rev);
   const registro = {
     id: entrada.id || gerarId(estado, "DEV-REV", "transferencias"),
     data, revendedorId: rev.id, revendedor: rev.nome,
     estoqueAcabadoId: item.id, produto: item.produto, frasco: item.frasco,
+    loteIds: alocacoes.map((a) => a.lote.id),
     quantidade, modalidade: "devolucao", status: "devolvido",
+    motivo: String(entrada.motivo || "").trim(),
     usuario: entrada.usuario || "",
   };
   estado.transferencias.push(registro);
@@ -288,33 +394,32 @@ export function devolverDeRevendedor(estadoAtual, entrada = {}) {
   return { estado, devolucao: registro, revendedor: rev, documentos: docs.lista() };
 }
 
-// Acerto: revendedor vendeu (consignado) ou pagou (cartão/prazo).
-// Consignado gera venda + recebimento/conta; cartão/prazo só baixa saldo.
+// Acerto/baixa individual: revendedor vendeu (consignado) ou pagou
+// (cartão/prazo). Consignado gera venda + recebimento/conta; cartão/prazo
+// só baixa saldo (venda já existia). Baixa FIFO ou por lote informado.
 export function acertarRevendedor(estadoAtual, entrada = {}) {
   const estado = estadoBase(estadoAtual);
   const docs = coletor();
   const data = dataValida(entrada.data);
   const rev = acharRevendedor(estado, entrada.revendedorId);
-  const emPoder = itemEmPoder(rev, entrada.estoqueAcabadoId);
-  if (!emPoder || emPoder.quantidade <= 0) {
-    throw new Error("Revendedor não tem esse produto em poder.");
-  }
   const quantidade = numeroPositivo(entrada.quantidade, "quantidade");
-  if (!Number.isInteger(quantidade) || quantidade > emPoder.quantidade) {
-    throw new Error("Quantidade do acerto maior que o estoque em poder.");
-  }
+  if (!Number.isInteger(quantidade)) throw new Error("Quantidade deve ser inteira.");
+  const alocacoes = alocarBaixa(rev, entrada, quantidade);
+  const primeiro = alocacoes[0].lote;
   const forma = normalizarTexto(entrada.formaPagamento || "pix");
   if (!["pix", "dinheiro", "prazo", "cartao"].includes(forma)) {
     throw new Error("Forma do acerto deve ser Pix, dinheiro, prazo ou cartão.");
   }
   const vencimento = ["prazo", "cartao"].includes(forma)
     ? dataValida(entrada.vencimento, "vencimento do acerto") : "";
-  const precoUnitario = entrada.precoUnitario !== undefined && entrada.precoUnitario !== ""
-    ? arredondarDinheiro(numeroNaoNegativo(entrada.precoUnitario, "preço unitário"))
-    : arredondarDinheiro(emPoder.precoTransferencia || 0);
-  const total = arredondarDinheiro(precoUnitario * quantidade);
-  const custoItens = arredondarDinheiro((emPoder.custoUnitario || 0) * quantidade);
-  const consignado = !emPoder.modalidade || emPoder.modalidade === "consignado";
+  const custoItens = arredondarDinheiro(alocacoes.reduce(
+    (s, a) => s + (a.lote.custoUnitario || 0) * a.quantidade, 0));
+  const total = entrada.precoUnitario !== undefined && entrada.precoUnitario !== ""
+    ? arredondarDinheiro(numeroNaoNegativo(entrada.precoUnitario, "preço unitário") * quantidade)
+    : arredondarDinheiro(alocacoes.reduce(
+        (s, a) => s + (a.lote.precoTransferencia || 0) * a.quantidade, 0));
+  const precoUnitario = quantidade ? arredondarDinheiro(total / quantidade) : 0;
+  const consignado = (primeiro.modalidade || "consignado") === "consignado";
   if (!consignado && total > (rev.saldoDevedor || 0) + 0.005) {
     throw new Error("Acerto maior que o saldo devedor do revendedor.");
   }
@@ -322,16 +427,20 @@ export function acertarRevendedor(estadoAtual, entrada = {}) {
       (rev.saldoDevedor || 0) + total > rev.limiteCredito + 0.005) {
     throw new Error("Acerto acima do limite de crédito do revendedor.");
   }
+  if (!consignado && ["prazo", "cartao"].includes(forma)) {
+    throw new Error("Saldo de cartão/prazo se acerta com Pix ou dinheiro.");
+  }
 
-  emPoder.quantidade -= quantidade;
+  for (const a of alocacoes) a.lote.quantidade -= a.quantidade;
   let venda = null;
   if (consignado) {
     venda = {
       id: entrada.vendaId || gerarId(estado, "VEN-REV", "vendas"),
       data, cliente: rev.nome, clienteId: "", revendedorId: rev.id,
-      estoqueAcabadoId: emPoder.estoqueAcabadoId, tipoProduto: emPoder.tipo,
-      essenciaProduto: emPoder.produto, tamanho: emPoder.frasco, quantidade,
-      precoUnitario, precoVenda: total, custoUnitario: emPoder.custoUnitario || 0,
+      estoqueAcabadoId: primeiro.estoqueAcabadoId, tipoProduto: primeiro.tipo,
+      essenciaProduto: primeiro.produto, tamanho: primeiro.frasco, quantidade,
+      precoUnitario, precoVenda: total,
+      custoUnitario: quantidade ? arredondarDinheiro(custoItens / quantidade) : 0,
       custoItens, lucroBruto: arredondarDinheiro(total - custoItens),
       canalVenda: "Presencial", tipoVenda: "ativa", formaPagamento: forma,
       vencimento, entradaCaixa: ["prazo", "cartao"].includes(forma) ? 0 : total,
@@ -339,6 +448,7 @@ export function acertarRevendedor(estadoAtual, entrada = {}) {
       statusPagamento: ["prazo", "cartao"].includes(forma) ? "Pendente" : "Pago",
       situacaoVenda: "Confirmada", status: "confirmada", operacional: true,
       revendedor: true, origem: "Acerto revendedor consignado",
+      loteIds: alocacoes.map((a) => a.lote.id),
       usuario: entrada.usuario || "",
     };
     estado.vendas.push(venda);
@@ -349,7 +459,7 @@ export function acertarRevendedor(estadoAtual, entrada = {}) {
         tipo: "conta_receber_revendedor", data, vencimento, valor: total,
         status: "aberta", formaPagamento: forma, cliente: rev.nome,
         revendedorId: rev.id, vendaId: venda.id,
-        descricao: `Acerto revendedor ${rev.nome} — ${emPoder.produto}`,
+        descricao: `Acerto revendedor ${rev.nome} — ${primeiro.produto}`,
         usuario: entrada.usuario || "",
       });
     } else {
@@ -357,24 +467,19 @@ export function acertarRevendedor(estadoAtual, entrada = {}) {
         tipo: "recebimento_revendedor", data, vencimento: data, valor: total,
         status: "recebido", formaPagamento: forma, cliente: rev.nome,
         revendedorId: rev.id, vendaId: venda.id,
-        descricao: `Acerto revendedor ${rev.nome} — ${emPoder.produto}`,
+        descricao: `Acerto revendedor ${rev.nome} — ${primeiro.produto}`,
         usuario: entrada.usuario || "",
       });
     }
   } else {
-    // Cartão/prazo: venda já existia na transferência; aqui é pagamento.
-    if (["prazo", "cartao"].includes(forma)) {
-      throw new Error("Saldo de cartão/prazo se acerta com Pix ou dinheiro.");
-    }
     rev.saldoDevedor = arredondarDinheiro((rev.saldoDevedor || 0) - total);
     lancar(estado, docs, {
       tipo: "recebimento_revendedor", data, vencimento: data, valor: total,
       status: "recebido", formaPagamento: forma, cliente: rev.nome,
       revendedorId: rev.id,
-      descricao: `Pagamento revendedor ${rev.nome} — ${emPoder.produto}`,
+      descricao: `Pagamento revendedor ${rev.nome} — ${primeiro.produto}`,
       usuario: entrada.usuario || "",
     });
-    // Baixa proporcional nas contas abertas do revendedor.
     let restante = total;
     for (const f of estado.financeiro.filter((x) =>
         x.tipo === "conta_receber_revendedor" && x.revendedorId === rev.id &&
@@ -392,18 +497,21 @@ export function acertarRevendedor(estadoAtual, entrada = {}) {
   const registro = {
     id: entrada.id || gerarId(estado, "ACE-REV", "transferencias"),
     data, revendedorId: rev.id, revendedor: rev.nome,
-    estoqueAcabadoId: emPoder.estoqueAcabadoId, produto: emPoder.produto,
-    frasco: emPoder.frasco, quantidade, precoUnitario, total,
+    estoqueAcabadoId: primeiro.estoqueAcabadoId, produto: primeiro.produto,
+    frasco: primeiro.frasco, loteIds: alocacoes.map((a) => a.lote.id),
+    quantidade, precoUnitario, total, custoItens,
+    lucroBruto: consignado ? arredondarDinheiro(total - custoItens) : 0,
     modalidade: "acerto", formaPagamento: forma, vencimento,
     status: "acertado", vendaId: venda ? venda.id : "",
+    motivo: String(entrada.motivo || "").trim(),
     usuario: entrada.usuario || "",
   };
   estado.transferencias.push(registro);
   docs.gravar(COLECOES_GESTAO.transferencias, registro);
   movimentar(estado, docs, {
     tipo: "acerto_revendedor", data,
-    estoqueAcabadoId: emPoder.estoqueAcabadoId, produto: emPoder.produto,
-    frasco: emPoder.frasco, quantidade: -quantidade, unidade: "un",
+    estoqueAcabadoId: primeiro.estoqueAcabadoId, produto: primeiro.produto,
+    frasco: primeiro.frasco, quantidade: -quantidade, unidade: "un",
     custo: custoItens, revendedorId: rev.id, revendedor: rev.nome,
     origemTipo: "acerto_revendedor", origemId: registro.id,
     usuario: entrada.usuario || "",
@@ -412,6 +520,43 @@ export function acertarRevendedor(estadoAtual, entrada = {}) {
     revendedorId: rev.id, quantidade, total, formaPagamento: forma,
     usuario: entrada.usuario || "" });
   return { estado, acerto: registro, venda, revendedor: rev, documentos: docs.lista() };
+}
+
+// Amostra do revendedor: marca/desmarca perfume com data de entrega.
+// Não baixa estoque acabado; entra no histórico do revendedor.
+export function registrarAmostraRevendedor(estadoAtual, entrada = {}) {
+  const estado = estadoBase(estadoAtual);
+  const docs = coletor();
+  const data = dataValida(entrada.data || new Date().toISOString().slice(0, 10));
+  const rev = acharRevendedor(estado, entrada.revendedorId);
+  const produto = texto(entrada.produto, "produto da amostra");
+  const desfazer = normalizarTexto(entrada.acao || "entregar") === "desfazer";
+  const idx = rev.amostras.findIndex(
+    (a) => normalizarTexto(a.produto) === normalizarTexto(produto));
+  if (desfazer) {
+    if (idx < 0) throw new Error("Revendedor não tem essa amostra marcada.");
+    rev.amostras.splice(idx, 1);
+  } else if (idx >= 0) {
+    rev.amostras[idx].dataEntrega = data;
+  } else {
+    rev.amostras.push({ produto, dataEntrega: data });
+  }
+  recalcularRevendedor(rev);
+  docs.gravar(COLECOES_GESTAO.revendedores, rev);
+  const registro = {
+    id: entrada.id || gerarId(estado, "AMO-REV", "transferencias"),
+    data, revendedorId: rev.id, revendedor: rev.nome,
+    estoqueAcabadoId: "", produto, frasco: "amostra", quantidade: 1,
+    modalidade: desfazer ? "amostra_removida" : "amostra",
+    status: desfazer ? "amostra_removida" : "amostra_entregue",
+    motivo: String(entrada.motivo || "").trim(),
+    usuario: entrada.usuario || "",
+  };
+  estado.transferencias.push(registro);
+  docs.gravar(COLECOES_GESTAO.transferencias, registro);
+  auditar(estado, docs, { acao: registro.modalidade, data,
+    revendedorId: rev.id, produto, usuario: entrada.usuario || "" });
+  return { estado, amostra: registro, revendedor: rev, documentos: docs.lista() };
 }
 
 /* ---------------- Despesas e perdas ---------------- */
