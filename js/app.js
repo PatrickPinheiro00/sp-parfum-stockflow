@@ -25,11 +25,11 @@ import {
 } from "./fluxo.js";
 import {
   cadastrarRevendedor, transferirParaRevendedor, devolverDeRevendedor,
-  acertarRevendedor, registrarAmostraRevendedor, lotesRevendedor,
+  acertarRevendedor, registrarAmostraRevendedor, lotesRevendedor, montarImportacaoRevendedores,
   resumoRevendedor, registrarDespesaPerda, historicoCliente,
   lembreteRecompra, registrarContatoCRM, gerarCSV, backupJSON,
   CATEGORIAS_DESPESA, CATEGORIAS_PERDA, TIPOS_CONTATO_CRM,
-} from "./gestao.js?v=4";
+} from "./gestao.js?v=5";
 
 const ADMIN_EMAILS = ["patrick.pinheiro00@gmail.com", "negahskf@gmail.com"];
 const COL = {
@@ -1481,6 +1481,9 @@ function telaMais(view) {
    app. IDs determinísticos: reimportar atualiza, não duplica.
    Compras entram como histórico e NÃO abastecem insumos. */
 
+const normalizarSim = (v) =>
+  ["sim", "s", "true", "1"].includes(String(v || "").trim().toLowerCase());
+
 const IMPORTACOES = [
   { id: "clientes", rotulo: "clientes.csv", colecao: COL.clientes,
     converter: (r) => r.cliente_id && ({
@@ -1541,6 +1544,39 @@ const IMPORTACOES = [
       quantidadeRegistrada: r.quantidade_registrada, valor: toNumber(r.valor),
       abasteceuEstoqueInsumos: false, somenteHistorico: true, origem: r.origem,
     }) },
+  { id: "revendedores", rotulo: "revendedores.csv", colecao: COL.revendedores,
+    converter: (r) => r.revendedor_id && ({
+      _id: r.revendedor_id, nome: r.nome, contato: r.contato || "",
+      limiteCredito: toNumber(r.limite_credito) || 0,
+      prazoDias: toNumber(r.prazo_dias) || 0,
+      formaPagamento: r.forma_pagamento || "",
+      saldoDevedor: toNumber(r.saldo_devedor) || 0,
+      valorPago: toNumber(r.valor_pago) || 0,
+      ativo: normalizarSim(r.ativo), dataCadastro: r.data_cadastro || "",
+      lotes: [], estoqueEmPoder: [], amostras: [],
+      unidadesEmPoder: 0, valorEmPoder: 0, origem: r.origem || "",
+    }) },
+  { id: "transferenciasRevendedor", rotulo: "transferencias-revendedor.csv",
+    colecao: COL.transferencias,
+    converter: (r) => r.transferencia_id && ({
+      _id: r.transferencia_id, revendedorId: r.revendedor_id,
+      revendedor: r.revendedor, data: r.data, produto: r.produto,
+      tipoProduto: r.tipo || "Perfume", frasco: r.frasco,
+      estoqueAcabadoId: slug(r.tipo || "Perfume") + "-" + slug(r.produto) +
+        "-" + slug(r.frasco),
+      quantidade: toNumber(r.quantidade) || 0,
+      precoUnitario: toNumber(r.preco_unitario) || 0,
+      total: Math.round((toNumber(r.preco_unitario) || 0) *
+        (toNumber(r.quantidade) || 0) * 100) / 100,
+      custoUnitario: toNumber(r.custo_unitario) || 0,
+      custoItens: Math.round((toNumber(r.custo_unitario) || 0) *
+        (toNumber(r.quantidade) || 0) * 100) / 100,
+      modalidade: r.modalidade || "prazo", vencimento: r.vencimento || "",
+      emPoder: normalizarSim(r.em_poder),
+      status: normalizarSim(r.em_poder) ? "em_poder_do_revendedor" : "historico",
+      somenteHistorico: true, origem: r.origem || "",
+    }) },
+
 ];
 
 function telaImportar(view) {
@@ -1643,6 +1679,28 @@ function telaImportar(view) {
     if (!lotes.length) { toast("Selecione ao menos um CSV."); return; }
     btn.disabled = true;
     try {
+      // Revendedores importados entram já com lotes em poder (das
+      // transferências marcadas em_poder), sem baixar o acabado.
+      if (selecionados.transferenciasRevendedor?.length) {
+        const transfs = selecionados.transferenciasRevendedor
+          .map(({ _id, ...t }) => ({ id: _id, ...t }));
+        const revsBase = (selecionados.revendedores || [])
+          .map(({ _id, ...r }) => ({ id: _id, ...r }));
+        const idsConhecidos = new Set(revsBase.map((r) => r.id));
+        for (const t of transfs) {
+          if (!idsConhecidos.has(t.revendedorId)) {
+            revsBase.push({ id: t.revendedorId, nome: t.revendedor,
+              contato: "", limiteCredito: 0, saldoDevedor: 0, ativo: true,
+              dataCadastro: t.data, amostras: [] });
+            idsConhecidos.add(t.revendedorId);
+          }
+        }
+        selecionados.revendedores = montarImportacaoRevendedores(revsBase, transfs)
+          .map(({ id, ...r }) => ({ _id: id, ...r }));
+        if (!lotes.some((i) => i.id === "revendedores")) {
+          lotes.unshift(IMPORTACOES.find((i) => i.id === "revendedores"));
+        }
+      }
       const linhas = [];
       for (const imp of lotes) {
         const registros = selecionados[imp.id];

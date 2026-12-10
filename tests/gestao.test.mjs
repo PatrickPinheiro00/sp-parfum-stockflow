@@ -210,3 +210,26 @@ test("migração: estoqueEmPoder antigo vira lote sem perda", async () => {
   assert.equal(lotes[0].dataEntrada, "2025-12-01");
   perto(resumoRevendedor(rev, []).lucroPotencialEmPoder, 90);
 });
+
+test("importação Base44: revendedor entra com lotes em poder e saldo", async () => {
+  const { montarImportacaoRevendedores } = await import("../js/gestao.js");
+  const revs = montarImportacaoRevendedores(
+    [{ id: "REV-BASE44-x", nome: "X", saldoDevedor: 190, ativo: true }],
+    [
+      { id: "TRF-1", revendedorId: "REV-BASE44-x", data: "2026-12-03",
+        produto: "HER CODE", tipoProduto: "Perfume", frasco: "50ml",
+        estoqueAcabadoId: "perfume-her-code-50ml", quantidade: 1,
+        precoUnitario: 40, custoUnitario: 16, modalidade: "prazo",
+        vencimento: "2027-01-02", emPoder: true },
+      { id: "TRF-2", revendedorId: "REV-BASE44-x", data: "2026-12-03",
+        produto: "HER CODE", tipoProduto: "Perfume", frasco: "50ml",
+        estoqueAcabadoId: "perfume-her-code-50ml", quantidade: 1,
+        precoUnitario: 40, custoUnitario: 16, modalidade: "prazo",
+        vencimento: "2027-01-02", emPoder: false },
+    ]);
+  assert.equal(revs[0].lotes.length, 1);
+  assert.equal(revs[0].unidadesEmPoder, 1);
+  perto(revs[0].valorEmPoder, 40);
+  perto(revs[0].saldoDevedor, 190);
+  assert.equal(revs[0].lotes[0].vencimento, "2027-01-02");
+});

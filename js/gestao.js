@@ -171,6 +171,30 @@ export function resumoRevendedor(rev, vendas = []) {
       .sort((a, b) => b.lucroRealizado - a.lucroRealizado),
   };
 }
+// Importação de revendedores (Base44): monta os documentos já com lotes
+// em poder a partir das transferências marcadas emPoder. Não baixa o
+// estoque acabado nem cria venda/financeiro (saldo já vem no cadastro).
+export function montarImportacaoRevendedores(revendedores = [], transferencias = []) {
+  const porRev = new Map();
+  for (const t of transferencias) {
+    if (!t.emPoder) continue;
+    if (!porRev.has(t.revendedorId)) porRev.set(t.revendedorId, []);
+    porRev.get(t.revendedorId).push({
+      id: "LOTE-" + t.id, transferenciaId: t.id,
+      dataEntrada: t.data, estoqueAcabadoId: t.estoqueAcabadoId,
+      produto: t.produto, tipo: t.tipoProduto || "Perfume",
+      frasco: t.frasco, quantidadeInicial: t.quantidade,
+      quantidade: t.quantidade, custoUnitario: t.custoUnitario || 0,
+      precoTransferencia: t.precoUnitario || 0,
+      modalidade: t.modalidade || "prazo", vencimento: t.vencimento || "",
+    });
+  }
+  return revendedores.map((r) => {
+    const rev = { ...r, lotes: porRev.get(r.id) || [], amostras: r.amostras || [] };
+    recalcularRevendedor(rev);
+    return rev;
+  });
+}
 // Baixa FIFO: lote mais antigo primeiro. Por lote específico se loteId vier.
 function alocarBaixa(rev, entrada, quantidade, { soConsignado = false } = {}) {
   let lotes = lotesRevendedor(rev).filter((l) => l.quantidade > 0);
