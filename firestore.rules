@@ -17,7 +17,7 @@
 rules_version = '2';
 service cloud.firestore {
   function isAdmin() {
-    return request.auth != null && request.auth.token.email == "patrick.pinheiro00@gmail.com" && request.auth.token.email_verified == true;
+    return request.auth != null && request.auth.token.email == "patrick.pinheiro00@gmail.com" && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == "google.com" || request.auth.token.firebase.sign_in_provider == "password");
   }
   function isOwner(userId) {
     return request.auth != null && request.auth.uid == userId;
@@ -32,7 +32,7 @@ service cloud.firestore {
     return get(/databases/$(database)/documents/stockflow_usuarios/$(request.auth.uid)).data;
   }
   function isStockflowAdmin() {
-    return request.auth != null && request.auth.token.email_verified == true &&
+    return request.auth != null && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == "google.com" || request.auth.token.firebase.sign_in_provider == "password") &&
       request.auth.token.email in
         ["patrick.pinheiro00@gmail.com", "negahskf@gmail.com"];
   }

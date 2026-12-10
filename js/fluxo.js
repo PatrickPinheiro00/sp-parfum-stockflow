@@ -49,10 +49,20 @@ function slug(s) {
   return normalizarTexto(s).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sem-nome";
 }
 function numero(v, campo) {
-  const texto = typeof v === "string" ? v.trim() : v;
-  const n = typeof texto === "string" && texto.includes(",")
-    ? Number(texto.replace(/\./g, "").replace(",", "."))
-    : Number(texto);
+  // pt-BR: 1.000 = 1000, 1,5 = 1.5, 1.234,56 = 1234.56.
+  // Vazio/nulo/texto inválido não vira 0 silencioso.
+  let n = NaN;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string") {
+    const texto = v.trim().replace(/^R\$\s*/i, "");
+    if (/^-?(\d{1,3}(\.\d{3})+(,\d+)?|\d+(,\d+)?|\d+\.\d+)$/.test(texto)) {
+      n = texto.includes(",")
+        ? Number(texto.replace(/\./g, "").replace(",", "."))
+        : /^-?\d{1,3}(\.\d{3})+$/.test(texto)
+          ? Number(texto.replace(/\./g, ""))
+          : Number(texto);
+    }
+  }
   if (!Number.isFinite(n)) throw new Error(`Valor inválido em ${campo}.`);
   return n;
 }
@@ -582,10 +592,11 @@ export function registrarVendaOperacional(estadoAtual, entrada = {}) {
   if (!item) throw new Error("Item de estoque acabado não encontrado.");
   const quantidade = positivo(entrada.quantidade, "quantidade da venda");
   if (!Number.isInteger(quantidade)) throw new Error("Quantidade da venda deve ser inteira.");
-  if (quantidade > (item.quantidade || 0)) {
+  const saldoItem = naoNegativo(item.quantidade, "quantidade em estoque");
+  if (quantidade > saldoItem) {
     const erro = new Error(
       `Saldo insuficiente de ${item.produto} ${item.frasco}: ` +
-      `precisa ${quantidade}, tem ${item.quantidade || 0}.`);
+      `precisa ${quantidade}, tem ${saldoItem}.`);
     erro.codigo = "SALDO_INSUFICIENTE";
     throw erro;
   }
@@ -602,17 +613,18 @@ export function registrarVendaOperacional(estadoAtual, entrada = {}) {
   const vencimento = formaPagamento === "prazo"
     ? dataValida(entrada.vencimento, "vencimento do prazo") : "";
   const precoUnitario = entrada.precoUnitario !== undefined
-    ? arredondarDinheiro(naoNegativo(entrada.precoUnitario, "preço unitário"))
-    : arredondarDinheiro((item.precoVenda || 0));
+    ? arredondarDinheiro(numero(entrada.precoUnitario, "preço unitário"))
+    : arredondarDinheiro(numero(item.precoVenda ?? 0, "preço de venda do item"));
+  if (precoUnitario < 0) throw new Error("preço unitário não pode ser negativo.");
   const total = arredondarDinheiro(precoUnitario * quantidade);
-  const custoUnitario = item.custoUnitario || 0;
+  const custoUnitario = naoNegativo(item.custoUnitario, "custo unitário do item");
   const custoItens = arredondarDinheiro(custoUnitario * quantidade);
   const lucroBruto = arredondarDinheiro(total - custoItens);
 
-  const saldoAntes = item.quantidade || 0;
+  const saldoAntes = saldoItem;
   item.quantidade = saldoAntes - quantidade;
   item.valorCustoTotal = arredondarDinheiro(Math.max(0, (item.valorCustoTotal || 0) - custoItens));
-  item.valorVendaTotal = arredondarDinheiro((item.precoVenda || 0) * item.quantidade);
+  item.valorVendaTotal = arredondarDinheiro(precoUnitario * item.quantidade);
   item.status = item.quantidade > 0 ? "disponivel" : "esgotado";
   docs.gravar(COLECOES.estoqueAcabado, item);
 

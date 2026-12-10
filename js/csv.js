@@ -34,11 +34,19 @@ export function parseCSV(text) {
   });
 }
 
+// pt-BR estrito: 1.000 = 1000 (ponto de milhar), 1,5 = 1.5,
+// 1.234,56 = 1234.56, 1.5 = 1.5 (ponto decimal sem grupo de 3).
+// Texto com letras/parênteses é inválido (null), nunca vira número parcial.
 export function toNumber(v) {
-  if (v === null || v === undefined || v === "") return null;
-  let s = String(v).trim().replace(/[^\d.,-]/g, "");
-  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); // pt-BR: 1.234,56
-  const n = Number(s);
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim().replace(/^R\$\s*/i, "");
+  if (!/^-?(\d{1,3}(\.\d{3})+(,\d+)?|\d+(,\d+)?|\d+\.\d+)$/.test(s)) return null;
+  const n = s.includes(",")
+    ? Number(s.replace(/\./g, "").replace(",", "."))
+    : /^-?\d{1,3}(\.\d{3})+$/.test(s)
+      ? Number(s.replace(/\./g, ""))
+      : Number(s);
   return Number.isFinite(n) ? n : null;
 }
 

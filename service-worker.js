@@ -1,4 +1,4 @@
-const CACHE = "stockflow-v30";
+const CACHE = "stockflow-v31";
 const SHELL = [".","index.html","styles.css","manifest.webmanifest","firebase-config.js",
 "js/app.js","js/csv.js","js/kpi.js","js/fluxo.js","js/gestao.js","js/nomes-site.js","js/perfumes-sp.js",
 "icons/icon-192.png","icons/icon-512.png","icons/favicon.png","icons/logo.png","icons/logo-mark.png"];

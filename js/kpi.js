@@ -3,22 +3,34 @@
 // "aguardando dados", nunca zero falso).
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-const yearOf = (iso) => (iso && /^\d{4}/.test(iso) ? Number(iso.slice(0, 4)) : null);
-const monthOf = (iso) => (iso && /^\d{4}-\d{2}/.test(iso) ? Number(iso.slice(5, 7)) : null);
+const registros = (lista) => (Array.isArray(lista)
+  ? lista.filter((r) => r && typeof r === "object") : []);
+const yearOf = (iso) => (typeof iso === "string" && /^\d{4}/.test(iso)
+  ? Number(iso.slice(0, 4)) : null);
+const monthOf = (iso) => {
+  if (typeof iso !== "string" || !/^\d{4}-\d{2}/.test(iso)) return null;
+  const m = Number(iso.slice(5, 7));
+  return m >= 1 && m <= 12 ? m : null; // mês inválido não quebra o gráfico
+};
 
 export function availableYears(vendas, compras) {
   const years = new Set();
-  for (const v of vendas) { const y = yearOf(v.data); if (y) years.add(y); }
-  for (const c of compras) { const y = yearOf(c.data); if (y) years.add(y); }
+  for (const v of registros(vendas)) { const y = yearOf(v.data); if (y) years.add(y); }
+  for (const c of registros(compras)) { const y = yearOf(c.data); if (y) years.add(y); }
   return [...years].sort((a, b) => b - a);
 }
 
-const cancelada = (v) => v.status === "cancelada" ||
-  String(v.situacaoVenda || "").toLowerCase() === "cancelada";
+const cancelada = (v) => String(v.status || "").trim().toLowerCase() === "cancelada" ||
+  String(v.situacaoVenda || "").trim().toLowerCase() === "cancelada";
 
 export function computeKPIs({ vendas = [], compras = [], clientes = [],
   insumos = [], financeiro = [], revendedores = [], estoqueAcabado = [] },
   year, hoje = new Date()) {
+  vendas = registros(vendas); compras = registros(compras);
+  clientes = registros(clientes); insumos = registros(insumos);
+  financeiro = registros(financeiro); revendedores = registros(revendedores);
+  estoqueAcabado = registros(estoqueAcabado);
+  if (!(hoje instanceof Date) || Number.isNaN(hoje.getTime())) hoje = new Date();
   // Canceladas ficam no histórico, mas fora de todos os KPIs.
   const vAno = vendas.filter((v) => yearOf(v.data) === year && !cancelada(v));
   const cAno = compras.filter((c) => yearOf(c.data) === year);
@@ -40,7 +52,7 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
 
   const rankingMap = new Map();
   for (const v of vAno) {
-    const nome = (v.essenciaProduto || "").trim();
+    const nome = String(v.essenciaProduto || "").trim();
     if (!nome) continue;
     const r = rankingMap.get(nome) || { nome, quantidade: 0, valor: 0 };
     r.quantidade += num(v.quantidade) || 1; r.valor += num(v.precoVenda);
@@ -58,10 +70,10 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
   const vendasPorTipo = { ativa: 0, receptiva: 0, recompra: 0 };
   const vendasPorCanal = {};
   for (const v of vAno) {
-    const forma = (v.formaPagamento || "").toLowerCase();
+    const forma = String(v.formaPagamento || "").trim().toLowerCase();
     if (forma in recebidoPorForma) recebidoPorForma[forma] += num(v.entradaCaixa);
     else recebidoPorForma.naoInformado += num(v.entradaCaixa);
-    const tipo = (v.tipoVenda || "ativa").toLowerCase();
+    const tipo = String(v.tipoVenda || "ativa").trim().toLowerCase();
     vendasPorTipo[tipo in vendasPorTipo ? tipo : "ativa"]++;
     const canal = v.canalVenda && v.canalVenda !== "Venda Ativa" ? v.canalVenda : "Presencial";
     vendasPorCanal[canal] = (vendasPorCanal[canal] || 0) + 1;
@@ -79,7 +91,9 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
   };
   const BASE44_GERAL = { total: 31593.05, lucro: 21239.62 };
   const custoDaVenda = (v) => {
-    if (typeof v.custoItens === "number") return { custo: v.custoItens, estimado: false };
+    if (typeof v.custoItens === "number" && Number.isFinite(v.custoItens)) {
+      return { custo: v.custoItens, estimado: false };
+    }
     const base = BASE44_POR_ANO[yearOf(v.data)] || BASE44_GERAL;
     const proporcaoCusto = 1 - base.lucro / base.total;
     return { custo: num(v.precoVenda) * proporcaoCusto, estimado: true };
@@ -97,8 +111,8 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
   // Giro do semestre atual: custo dos itens vendidos no semestre
   // dividido pelo valor atual do estoque acabado a custo.
   const estoqueAcabadoValor = estoqueAcabado.reduce((s, i) => s +
-    (typeof i.valorCustoTotal === "number" ? i.valorCustoTotal
-      : num(i.quantidade) * num(i.custoUnitario)), 0);
+    (typeof i.valorCustoTotal === "number" && Number.isFinite(i.valorCustoTotal)
+      ? i.valorCustoTotal : num(i.quantidade) * num(i.custoUnitario)), 0);
   const estoqueAcabadoUnidades = estoqueAcabado.reduce(
     (s, i) => s + num(i.quantidade), 0);
   const mesAtual = hoje.getMonth() + 1;
@@ -116,8 +130,8 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
     .reduce((s, f) => s + num(f.valor), 0);
   const lucroLiquido = lucroBruto === null ? null : lucroBruto - despesasAno - perdasAno;
   const valorInsumos = insumos.reduce((s, i) =>
-    s + (typeof i.valorEstoque === "number" ? i.valorEstoque
-      : num(i.quantidade) * num(i.custoUnitario)), 0);
+    s + (typeof i.valorEstoque === "number" && Number.isFinite(i.valorEstoque)
+      ? i.valorEstoque : num(i.quantidade) * num(i.custoUnitario)), 0);
 
   return {
     ano: year,
@@ -136,8 +150,9 @@ export function computeKPIs({ vendas = [], compras = [], clientes = [],
     totalClientes: clientes.length,
     descontosCompras: cAno.reduce((s, c) => s + num(c.desconto), 0),
     fretesCompras: cAno.reduce((s, c) => s + num(c.frete), 0),
-    totalCompras: cAno.reduce((s, c) =>
-      s + num(c.totalRegistrado ?? c.totalAPagar), 0),
+    totalCompras: cAno.reduce((s, c) => s + num(
+      typeof c.totalRegistrado === "number" && Number.isFinite(c.totalRegistrado)
+        ? c.totalRegistrado : c.totalAPagar), 0),
     numeroCompras: cAno.length,
     lucroBruto, lucroLiquido,
     margemLiquida: lucroLiquido !== null && faturamentoComCusto > 0
