@@ -110,9 +110,24 @@ async function initFirebase() {
       (e && e.code ? " (" + e.code + ")" : ""));
   });
   onAuthStateChanged(auth, onAuthChange);
+  setInterval(() => { if (usuario && sessaoExpirada()) onAuthChange(usuario); }, 60000);
 }
 
+const SESSAO_MS = 24 * 60 * 60 * 1000;
+function sessaoExpirada() {
+  const inicio = Number(localStorage.getItem("stockflow-login-em") || 0);
+  return inicio && Date.now() - inicio > SESSAO_MS;
+}
 async function onAuthChange(user) {
+  if (user && sessaoExpirada()) {
+    localStorage.removeItem("stockflow-login-em");
+    await signOut(auth).catch(() => {});
+    mostrarLogin("Sessão de 24 horas encerrada. Entre novamente.");
+    return;
+  }
+  if (user && !localStorage.getItem("stockflow-login-em")) {
+    localStorage.setItem("stockflow-login-em", String(Date.now()));
+  }
   usuario = user;
   $("#auth-loading").hidden = true;
   if (!user) { mostrarLogin(); return; }
